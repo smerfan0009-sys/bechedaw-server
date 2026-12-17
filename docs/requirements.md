@@ -1,6 +1,4 @@
-# Bechedaw.com: Backend Requirements
-
-Scope: the server repo (`bechedaw-server`). Some requirements mention screens: implement only the server side (APIs, validation, permissions, data). The UI is built in `bechedaw-client`.
+# Bechedaw.com - Community Buy & Sell Marketplace for Pre-Owned Goods
 
 ## Project Overview and Discussion
 
@@ -33,7 +31,7 @@ Bechedaw.com solves these problems with:
 
 The platform has three stakeholders:
 
-- Admin: Manages the entire platform, including users, sellers, listings,transactions, and platform analytics.
+- Admin: Manages the entire platform, including users, sellers, listings, transactions, and platform analytics.
 - User (Buyer): Registers to browse the marketplace, purchase products, save favorites, leave reviews, and track orders.
 - Seller: A verified account type created through registration or admin promotion. Sellers create listings, manage inventory, handle sales, and also have buyer capabilities.
 
@@ -57,17 +55,32 @@ The platform has three stakeholders:
 8. Once received, the buyer marks the order as completed.
 9. The buyer leaves a rating and review for the seller.
 
+## Similar Websites / Design References
+
+- https://www.bikroy.com/
+- https://www.olx.com/
+- https://www.ebay.com/
+- https://www.facebook.com/marketplace/
+
+Use these platforms as references for understanding listing presentation, category structure, and marketplace UX. Do not directly copy their layouts or designs.
+
 ## Ensure the Following Things to Get 100% Marks
 
 - Include at least 20 meaningful commits on the client side and 12 meaningful commits on the server side, with descriptive commit messages.
 - Include a README file with the project name, purpose, live URL, key features, test credentials for all three roles, and npm packages used.
+- Secure frontend configuration keys using environment variables.
 - Secure your MongoDB credentials and third-party API keys using environment variables.
+- Create a professional design that attracts recruiters. Ensure proper color contrast, alignment, spacing, and consistency.
+- Avoid generic designs. Your website should have a unique visual identity and a professional appearance.
 - If your project is found similar to any previous module, conceptual session, or assignment project, you will receive 0 and may miss the opportunity for upcoming rewards.
 
 ## Deployment Guidelines
 
 - If your deployment is not working correctly, you will receive 0 and may miss the opportunity for upcoming rewards.
 - Ensure that your server works perfectly in production without CORS, 404, or 504 errors.
+- Ensure that your live link works correctly and does not display errors when landing on the website.
+- Ensure that refreshing any route does not result in an error.
+- Logged-in users must not be redirected to the login page when refreshing a private route.
 - Ensure that authentication and authorization work correctly in production for all three roles.
 - Ensure that payment functionality works correctly in the deployed environment.
 
@@ -91,7 +104,8 @@ Stores product categories such as Electronics, Furniture, Vehicles, Books, Fashi
 
 Stores each product listing created by sellers.
 
-- Fields: _id, title, description, images[], price, categoryId, condition (new | like-new | used | refurbished), location, sellerId, status (pending | approved | rejected | sold | active), isFeatured, views, createdAt, updatedAt.
+- Fields: _id, title, description, images[], price, categoryId, condition (new | like-new | used | refurbished), location, sellerId, status (pending | active | rejected | reserved | sold), isFeatured, views, createdAt, updatedAt.
+- Note: "approved" in the original requirements is synonymous with "active" — approving a pending listing sets its status to "active". The value "approved" is not a separate status; it is used only in the context of the approval action. The status enum in the database and API is: pending | active | rejected | reserved | sold.
 
 ### 4. orders
 
@@ -126,6 +140,55 @@ Seller accounts become fully functional only after sellerStatus = approved.
 Users own listings as sellers; listings belong to categories; orders reference a buyer (user), a seller (user with seller role), and a listing; payments reference an order; reviews reference a completed order;
 
 sellerApplications is a dedicated collection to keep the approval workflow clean and auditable.
+
+## Layout & Page Structure
+
+### 1. Navbar Requirements
+
+- Display the Bechedaw.com logo and website name.
+- Include navigation links: Home, Browse Listings, Categories, About Us, Contact.
+- Include a search bar to find products.
+- Display Login and Register buttons for unauthenticated users.
+
+After login, display the user's profile image and a dropdown menu containing:
+
+- Dashboard link (role-specific)
+- My Listings (only for sellers)
+- My Orders
+- Profile Settings
+- Logout
+
+The navbar must be fully responsive with a mobile-friendly hamburger menu.
+
+### 2. Footer Requirements
+
+- Bechedaw.com logo and a short description.
+- Quick navigation links.
+- Links to important pages such as About Us, Contact, and Terms.
+- Contact information and social media links (use the new X logo, not the old Twitter bird).
+- Copyright information.
+- A newsletter subscription section (UI only).
+
+### 3. Main Layout & Pages
+
+Create the following pages:
+
+- Home Page
+- Browse Listings Page
+- Listing Details Page
+- Category Page
+- About Us Page
+- Contact Page
+- Login Page
+- Register Page (with role selection: Buy or Sell)
+- Become a Seller Page (for existing users)
+- User Dashboard
+- Seller Dashboard
+- Admin Dashboard
+- Not Found (404) Page
+- Unauthorized Access Page
+
+Ensure that private pages are accessible only to authenticated users with the appropriate role.
 
 ## Authentication System
 
@@ -167,9 +230,15 @@ Implement authentication using BetterAuth with the MongoDB adapter.
 
 ## Home Page
 
-### 2. Featured Listings (Dynamic Section)
+### 1. Hero Section
 
-> Backend: provide the featured listings API with these fields.
+- Attractive banner related to buying and selling pre-owned goods.
+- Meaningful heading and description explaining the platform.
+- Primary CTA: "Start Selling".
+- Secondary CTA: "Explore Listings".
+- Use relevant imagery and a strong visual layout.
+
+### 2. Featured Listings (Dynamic Section)
 
 Display featured approved listings from the database. Each listing card must include:
 
@@ -184,15 +253,41 @@ Display featured approved listings from the database. Each listing card must inc
 
 The data must be loaded dynamically from the backend. Display a skeleton loader while fetching and an appropriate empty state if no listings exist.
 
+### 3. How Bechedaw.com Works
+
+Explain the platform in four steps:
+
+- Create your account (as Buyer or Seller).
+- List your product or browse listings.
+- Complete a secure transaction.
+- Receive your product and leave a review.
+- Use icons or simple illustrations.
+
+### 4. Additional Home Page Sections
+
+#### Section 1: Popular Categories
+
+- Display interactive category cards such as Electronics, Furniture, Vehicles, Books, Fashion, and Home Appliances.
+
+#### Section 2: Why Choose Bechedaw.com?
+
+Highlight the following benefits:
+
+- Verified Sellers
+- Moderated Listings
+- Secure Payments
+- Community Reviews
+- AI Shopping Assistant
+
 ### 5. Additional Requirements
 
-> Backend: provide testimonial data from reviews.
-
 - Display customer testimonials dynamically if available.
+- Include a CTA section encouraging users to start selling.
+- Implement animations with Framer Motion or Motion.
+- Add smooth scrolling and appropriate hover interactions.
+- Maintain a consistent design throughout the homepage.
 
 ## Dashboard Layout
-
-> Backend: provide the APIs, permissions and data for these screens. The UI is built in the client repo.
 
 Each stakeholder must have a separate dashboard with role-specific navigation and permissions. The dashboard must have a responsive sidebar, header, profile section, and main content area.
 
@@ -413,6 +508,19 @@ A detailed AI-powered feature is included as Challenge 1 below. It is mandatory 
 
 ## Additional Requirements
 
+### 1. Loading Page
+
+- Implement skeleton loaders or spinners while fetching data.
+- Display loading states during authentication, listing creation, and payment processing.
+- Avoid blank screens during data loading.
+
+### 2. Error Page
+
+- Create a custom 404 Not Found page.
+- Create a meaningful unauthorized access page.
+- Display user-friendly error messages when API requests fail.
+- Provide a button to return to the homepage.
+
 ### 3. Form Validation
 
 - Validate all forms on both frontend and backend.
@@ -422,11 +530,54 @@ A detailed AI-powered feature is included as Challenge 1 below. It is mandatory 
 
 ### 4. Notifications
 
+- Display toast notifications for successful and failed operations.
 - Notify sellers when their listing is approved or rejected.
 - Notify users when their seller application is approved or rejected.
 - Notify sellers when an order is placed.
 - Notify buyers when a payment is successful.
 - Display order status updates in the dashboard.
+
+### 5. Responsive Design
+
+- The website must work on mobile, tablet, and desktop devices.
+- Dashboard tables must remain usable on smaller screens.
+- Forms, cards, charts, and navigation must adapt to different screen sizes.
+
+## UI Design Requirements
+
+- Create a unique visual identity for Bechedaw.com.
+- Use a professional color palette suitable for a modern marketplace.
+- Maintain consistent typography and spacing.
+- Use the same button styles throughout the website.
+- Keep the navbar logo and headings consistent across all pages.
+- Use grid layouts with equal image dimensions.
+- Keep all cards equal in height and width, especially listing and category cards.
+- Use high-quality images relevant to products and community life.
+- Avoid excessive gradients, unnecessary animations, and cluttered layouts.
+- Use consistent border radius, shadows, and spacing.
+- Make all pages responsive.
+- Use the new X logo instead of the old Twitter bird.
+- Provide appropriate hover effects and interaction feedback.
+
+## Dashboard UI Requirements
+
+- Responsive dashboard sidebar and navigation.
+- Consistent color theme across all three dashboards.
+- Full-width dashboard layout.
+- Charts and graphs for data visualization.
+- User profile section in the header.
+- Consistent table and card designs.
+- Search and filter sections where applicable.
+- Proper empty states and loading states.
+- Confirmation dialogs for important actions such as deleting listings or cancelling orders.
+
+## Design Resources
+
+- https://uiverse.io/
+- https://devmeetsdevs.com/
+- https://bootcamp.uxdesign.cc/free-images-and-resources-collection-for-website-c77f2fc46ce5
+- https://themeforest.net/
+- https://codecanyon.net/
 
 ## Challenge Requirements
 
@@ -467,7 +618,7 @@ Technology: Google Gemini API (default). Students may use any other suitable AI 
 - Filter listings by location.
 - Sort listings by price (Low to High and High to Low).
 - Sort listings by newest and by popularity (views).
-- Implement pagination. ( Minimum  in 2 page)
+- Implement pagination. (Minimum in 2 page)
 
 All search, filtering, sorting, and pagination must be handled through backend API queries using MongoDB query operators, not by filtering already-loaded frontend data.
 
@@ -489,8 +640,6 @@ All search, filtering, sorting, and pagination must be handled through backend A
 
 ### Challenge 4: Advanced Analytics with MongoDB Aggregation Pipeline
 
-> Backend: all aggregation pipelines live here.
-
 - Use MongoDB aggregation pipelines to generate dashboard statistics for all three dashboards.
 
 #### Requirements
@@ -506,6 +655,14 @@ All search, filtering, sorting, and pagination must be handled through backend A
 - All statistics must be generated on the backend using aggregation pipelines, not calculated on the frontend.
 
 ## Tech Stack
+
+### Frontend
+
+- Next.js (App Router)
+- HeroUI / DaisyUI / ShadCN UI
+- TypeScript / JavaScript
+- Tailwind CSS
+- Framer Motion / Motion
 
 ### Authentication & Authorization
 
@@ -534,6 +691,7 @@ All search, filtering, sorting, and pagination must be handled through backend A
 - Admin Password:
 - Live Site Link:
 - GitHub Repository (Server):
+- GitHub Repository (Client):
 
 ## Optional Requirements (For Distinction)
 
@@ -573,11 +731,11 @@ Added during planning; not part of the original assignment. Where the text above
 - Registering as seller creates a pending seller application. Business details and document can be added later.
 - Rejected at registration: stays `seller` with `sellerStatus: rejected`. Rejected upgrade request: stays `user`.
 - Pending and rejected sellers use `/dashboard/user` for buyer features.
-- Suspend sets `sellerStatus: rejected`; ban sets `isBanned`. Both remove the seller's active listings from the public site.
+- Suspend sets `sellerStatus: suspended`; ban sets `isBanned`. Both remove the seller's active listings from the public site.
 
 ### Listings
 
-- Flow: `pending`, then `active` or `rejected`, then `sold`. Approving sets `active`; "approved listings" means `active`.
+- Flow: `pending`, then `active` or `rejected`, then `sold`. Approving a pending listing sets its status to `active`. The status `approved` is not stored in the database; it is the name of the action that transitions a listing from `pending` to `active`.
 - Editing an active listing returns it to `pending`. Sold listings cannot be edited. Delete is soft.
 - Extra fields: `reservedUntil`, `reservedBy`, `deletedAt`, `rejectionReason`.
 

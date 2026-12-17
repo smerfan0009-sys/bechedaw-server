@@ -1,0 +1,1555 @@
+openapi: 3.1.0
+info:
+  title: Bechedaw API
+  version: 1.0.0
+  description: Community marketplace API for pre-owned goods
+servers:
+  - url: http://localhost:4000/api
+    description: Development
+  - url: https://api.bechedaw.com/api
+    description: Production
+security:
+  - BearerAuth: []
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    # Common
+    Error:
+      type: object
+      properties:
+        success:
+          type: boolean
+          enum: [false]
+        error:
+          type: string
+        details:
+          type: object
+    Success:
+      type: object
+      properties:
+        success:
+          type: boolean
+          enum: [true]
+        data:
+          type: object
+        meta:
+          type: object
+    Pagination:
+      type: object
+      properties:
+        page:
+          type: integer
+          minimum: 1
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 100
+        total:
+          type: integer
+        totalPages:
+          type: integer
+    # User
+    User:
+      type: object
+      properties:
+        _id:
+          type: string
+        name:
+          type: string
+        email:
+          type: string
+        profileImage:
+          type: string
+        role:
+          type: string
+          enum: [admin, user, seller]
+        sellerStatus:
+          type: string
+          enum: [pending, approved, rejected, suspended]
+        businessName:
+          type: string
+        businessDescription:
+          type: string
+        phone:
+          type: string
+        address:
+          type: string
+        isBanned:
+          type: boolean
+        wishlist:
+          type: array
+          items:
+            type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    # Category
+    Category:
+      type: object
+      properties:
+        _id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        image:
+          type: string
+        isActive:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+    # Listing
+    Listing:
+      type: object
+      properties:
+        _id:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+        images:
+          type: array
+          items:
+            type: string
+        price:
+          type: integer
+        categoryId:
+          type: string
+        condition:
+          type: string
+          enum: [new, like-new, used, refurbished]
+        location:
+          type: string
+        sellerId:
+          type: string
+        status:
+          type: string
+          enum: [pending, active, rejected, reserved, sold]
+        isFeatured:
+          type: boolean
+        views:
+          type: integer
+        approvedBy:
+          type: string
+        approvedAt:
+          type: string
+          format: date-time
+        rejectionReason:
+          type: string
+        reservedUntil:
+          type: string
+          format: date-time
+        reservedBy:
+          type: string
+        deletedAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    # Order
+    Order:
+      type: object
+      properties:
+        _id:
+          type: string
+        buyerId:
+          type: string
+        sellerId:
+          type: string
+        listingId:
+          type: string
+        amount:
+          type: integer
+        status:
+          type: string
+          enum: [pending, confirmed, shipped, delivered, cancelled, refunded]
+        paymentStatus:
+          type: string
+          enum: [unpaid, pending, paid, failed, refunded]
+        shippingAddress:
+          type: object
+          properties:
+            name:
+              type: string
+            phone:
+              type: string
+            address:
+              type: string
+            city:
+              type: string
+        listingSnapshot:
+          type: object
+          properties:
+            title:
+              type: string
+            price:
+              type: integer
+            image:
+              type: string
+            condition:
+              type: string
+        reservedUntil:
+          type: string
+          format: date-time
+        cancelledAt:
+          type: string
+          format: date-time
+        cancelledBy:
+          type: string
+        shippedAt:
+          type: string
+          format: date-time
+        deliveredAt:
+          type: string
+          format: date-time
+        refundedAt:
+          type: string
+          format: date-time
+        refundReason:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    # Payment
+    Payment:
+      type: object
+      properties:
+        _id:
+          type: string
+        orderId:
+          type: string
+        transactionId:
+          type: string
+        amount:
+          type: integer
+        method:
+          type: string
+          enum: [sslcommerz]
+        status:
+          type: string
+          enum: [pending, paid, failed, refunded]
+        gatewayResponse:
+          type: object
+        validatedAt:
+          type: string
+          format: date-time
+        ipnReceivedAt:
+          type: string
+          format: date-time
+        riskLevel:
+          type: string
+          enum: [low, medium, high]
+        riskTitle:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    # Review
+    Review:
+      type: object
+      properties:
+        _id:
+          type: string
+        orderId:
+          type: string
+        reviewerId:
+          type: string
+        sellerId:
+          type: string
+        listingId:
+          type: string
+        rating:
+          type: integer
+          minimum: 1
+          maximum: 5
+        comment:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    # SellerApplication
+    SellerApplication:
+      type: object
+      properties:
+        _id:
+          type: string
+        userId:
+          type: string
+        businessName:
+          type: string
+        businessDescription:
+          type: string
+        nidDocumentKey:
+          type: string
+        status:
+          type: string
+          enum: [pending, approved, rejected]
+        reviewedBy:
+          type: string
+        reviewedAt:
+          type: string
+          format: date-time
+        rejectionReason:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    # Wishlist
+    Wishlist:
+      type: object
+      properties:
+        _id:
+          type: string
+        userId:
+          type: string
+        listingIds:
+          type: array
+          items:
+            type: string
+        createdAt:
+          type: string
+          format: date-time
+          updatedAt:
+          type: string
+          format: date-time
+
+    # Notification
+    Notification:
+      type: object
+      properties:
+        _id:
+          type: string
+        userId:
+          type: string
+        type:
+          type: string
+        title:
+          type: string
+        message:
+          type: string
+        link:
+          type: string
+        isRead:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+paths:
+  # Auth (BetterAuth handles these)
+  /auth/sign-up/email:
+    post:
+      summary: Register user
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, email, password, role]
+              properties:
+                name:
+                  type: string
+                email:
+                  type: string
+                password:
+                  type: string
+                role:
+                  type: string
+                  enum: [buy, sell]
+                image:
+                  type: string
+      responses:
+        '201':
+          description: Created
+  /auth/sign-in/email:
+    post:
+      summary: Login
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email:
+                  type: string
+                password:
+                  type: string
+      responses:
+        '200':
+          description: OK
+  /auth/sign-out:
+    post:
+      summary: Logout
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: OK
+  /auth/session:
+    get:
+      summary: Get session
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: OK
+  /auth/social/google:
+    get:
+      summary: Google OAuth redirect
+      responses:
+        '302':
+          description: Redirect
+  # Users
+  /users/me:
+    get:
+      summary: Get own profile
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+    patch:
+      summary: Update own profile
+      security:
+        - BearerAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                phone:
+                  type: string
+                address:
+                  type: string
+                profileImage:
+                  type: string
+      responses:
+        '200':
+          description: OK
+  /users/me/wishlist:
+    get:
+      summary: Get wishlist
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Wishlist'
+  /users/me/wishlist/{listingId}:
+    post:
+      summary: Add to wishlist
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: listingId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Wishlist'
+    delete:
+      summary: Remove from wishlist
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: listingId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Success'
+  /users/me/payments:
+    get:
+      summary: Get payment history
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: OK
+  /users:
+    get:
+      summary: List all users (admin)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+        - name: limit
+          in: query
+          schema:
+            type: integer
+        - name: search
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+  /users/{id}:
+    get:
+      summary: Get user details (admin)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+    patch:
+      summary: Ban/unban/promote/suspend user (admin)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                action:
+                  type: string
+                  enum: [ban, unban, promote, suspend]
+      responses:
+        '200':
+          description: OK
+  # Seller Applications
+  /seller-applications:
+    post:
+      summary: Submit seller application
+      security:
+        - BearerAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [businessName, nidDocumentKey]
+              properties:
+                businessName:
+                  type: string
+                businessDescription:
+                  type: string
+                nidDocumentKey:
+                  type: string
+      responses:
+        '201':
+          description: Created
+    get:
+      summary: List all applications (admin)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [pending, approved, rejected]
+      responses:
+        '200':
+          description: OK
+  /seller-applications/me:
+    get:
+      summary: Get own application
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: OK
+  /seller-applications/{id}/approve:
+    patch:
+      summary: Approve application (admin)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+  /seller-applications/{id}/reject:
+    patch:
+      summary: Reject application (admin)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [rejectionReason]
+              properties:
+                rejectionReason:
+                  type: string
+      responses:
+        '200':
+          description: OK
+  # Categories
+  /categories:
+    get:
+      summary: List active categories
+      responses:
+        '200':
+          description: OK
+    post:
+      summary: Create category (admin)
+      security:
+        - BearerAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                description:
+                  type: string
+                image:
+                  type: string
+                isActive:
+                  type: boolean
+      responses:
+        '201':
+          description: Created
+  /categories/{id}:
+    get:
+      summary: Get category
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+    patch:
+      summary: Update category (admin)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                description:
+                  type: string
+                image:
+                  type: string
+                isActive:
+                  type: boolean
+      responses:
+        '200':
+          description: OK
+    delete:
+      summary: Delete category (admin)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+  # Listings
+  /listings:
+    get:
+      summary: Search listings
+      parameters:
+        - name: q
+          in: query
+          schema:
+            type: string
+        - name: categoryId
+          in: query
+          schema:
+            type: string
+        - name: condition
+          in: query
+          schema:
+            type: string
+            enum: [new, like-new, used, refurbished]
+        - name: location
+          in: query
+          schema:
+            type: string
+        - name: priceMin
+          in: query
+          schema:
+            type: integer
+        - name: priceMax
+          in: query
+          schema:
+            type: integer
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum: [price_asc, price_desc, newest, popular]
+        - name: page
+          in: query
+          schema:
+            type: integer
+        - name: limit
+          in: query
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: OK
+    post:
+      summary: Create listing (seller)
+      security:
+        - BearerAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, description, categoryId, condition, price, location, images]
+              properties:
+                title:
+                  type: string
+                description:
+                  type: string
+                categoryId:
+                  type: string
+                condition:
+                  type: string
+                  enum: [new, like-new, used, refurbished]
+                price:
+                  type: integer
+                location:
+                  type: string
+                images:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        '201':
+          description: Created
+  /listings/featured:
+    get:
+      summary: Get featured listings
+      responses:
+        '200':
+          description: OK
+  /listings/mine:
+    get:
+      summary: Get own listings (seller)
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: OK
+  /listings/{id}:
+    get:
+      summary: Get listing details
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+    patch:
+      summary: Update listing (seller)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+                description:
+                  type: string
+                categoryId:
+                  type: string
+                condition:
+                  type: string
+                price:
+                  type: integer
+                location:
+                  type: string
+                images:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        '200':
+          description: OK
+    delete:
+      summary: Delete listing (seller)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+  /listings/admin:
+    get:
+      summary: List all listings (admin)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [pending, active, rejected, reserved, sold]
+      responses:
+        '200':
+          description: OK
+  /listings/{id}/approve:
+    patch:
+      summary: Approve listing (admin)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+  /listings/{id}/reject:
+    patch:
+      summary: Reject listing (admin)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [rejectionReason]
+              properties:
+                rejectionReason:
+                  type: string
+      responses:
+        '200':
+          description: OK
+  /listings/{id}/feature:
+    patch:
+      summary: Toggle featured (admin)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+  # Orders
+  /orders:
+    post:
+      summary: Create order
+      security:
+        - BearerAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [listingId, shippingAddress]
+              properties:
+                listingId:
+                  type: string
+                shippingAddress:
+                  type: object
+                  required: [name, phone, address, city]
+                  properties:
+                    name:
+                      type: string
+                    phone:
+                      type: string
+                    address:
+                      type: string
+                    city:
+                      type: string
+      responses:
+        '201':
+          description: Created
+    get:
+      summary: List all orders (admin)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+        - name: paymentStatus
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+  /orders/mine:
+    get:
+      summary: Get own purchases
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: OK
+  /orders/sales:
+    get:
+      summary: Get seller sales
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: OK
+  /orders/{id}:
+    get:
+      summary: Get order details
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+    patch:
+      summary: Refund order (admin)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason:
+                  type: string
+      responses:
+        '200':
+          description: OK
+  /orders/{id}/cancel:
+    patch:
+      summary: Cancel order (buyer)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+  /orders/{id}/ship:
+    patch:
+      summary: Mark shipped (seller)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+  /orders/{id}/deliver:
+    patch:
+      summary: Mark delivered (buyer/seller)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+  # Payments
+  /payments/init:
+    post:
+      summary: Initiate SSLCommerz payment
+      security:
+        - BearerAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [orderId]
+              properties:
+                orderId:
+                  type: string
+      responses:
+        '200':
+          description: OK
+  /payments/mine:
+    get:
+      summary: Buyer payment history
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: OK
+  /payments/sales:
+    get:
+      summary: Seller payment history
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: OK
+  /payments:
+    get:
+      summary: All transactions (admin)
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: OK
+  /payments/success:
+    post:
+      summary: SSLCommerz success callback
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Success'
+  /payments/fail:
+    post:
+      summary: SSLCommerz fail callback
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Success'
+  /payments/cancel:
+    post:
+      summary: SSLCommerz cancel callback
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Success'
+  /payments/ipn:
+    post:
+      summary: SSLCommerz IPN
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Success'
+  # Reviews
+  /reviews/seller/{sellerId}:
+    get:
+      summary: Get seller reviews
+      parameters:
+        - name: sellerId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+  /reviews/testimonials:
+    get:
+      summary: Get testimonials for homepage
+      responses:
+        '200':
+          description: OK
+  /reviews:
+    post:
+      summary: Create review
+      security:
+        - BearerAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [orderId, rating]
+              properties:
+                orderId:
+                  type: string
+                rating:
+                  type: integer
+                  minimum: 1
+                  maximum: 5
+                comment:
+                  type: string
+      responses:
+        '201':
+          description: Created
+    get:
+      summary: List all reviews (admin)
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: OK
+  /reviews/mine:
+    get:
+      summary: Get own reviews
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: OK
+  /reviews/{id}:
+    delete:
+      summary: Delete review (admin)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+  # Notifications
+  /notifications:
+    get:
+      summary: List notifications
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: unreadOnly
+          in: query
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum: [true]
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Notification'
+                  meta:
+                    $ref: '#/components/schemas/Pagination'
+  /notifications/{id}/read:
+    patch:
+      summary: Mark notification as read
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Success'
+  /notifications/read-all:
+    patch:
+      summary: Mark all notifications as read
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Success'
+  # Analytics
+  /stats/user:
+    get:
+      summary: User dashboard stats
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum: [true]
+                  data:
+                    type: object
+                    properties:
+                      totalOrders:
+                        type: integer
+                      totalSpent:
+                        type: integer
+                      wishlistCount:
+                        type: integer
+                      recentOrders:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Order'
+                      recentReviews:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Review'
+  /stats/seller:
+    get:
+      summary: Seller dashboard stats
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum: [true]
+                  data:
+                    type: object
+                    properties:
+                      totalListings:
+                        type: integer
+                      activeListings:
+                        type: integer
+                      pendingListings:
+                        type: integer
+                      soldListings:
+                        type: integer
+                      totalOrders:
+                        type: integer
+                      totalRevenue:
+                        type: integer
+                      pendingShipments:
+                        type: integer
+                      recentOrders:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Order'
+                      monthlyRevenue:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            month:
+                              type: string
+                            revenue:
+                              type: integer
+                            orders:
+                              type: integer
+                      categoryDistribution:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            category:
+                              type: string
+                            count:
+                              type: integer
+  /stats/admin:
+    get:
+      summary: Admin dashboard stats
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum: [true]
+                  data:
+                    type: object
+                    properties:
+                      totalUsers:
+                        type: integer
+                      totalSellers:
+                        type: integer
+                      totalListings:
+                        type: integer
+                      totalOrders:
+                        type: integer
+                      totalRevenue:
+                        type: integer
+                      monthlyListings:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            month:
+                              type: string
+                            count:
+                              type: integer
+                      monthlyOrders:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            month:
+                              type: string
+                            count:
+                              type: integer
+                      monthlyRevenue:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            month:
+                              type: string
+                            revenue:
+                              type: integer
+                      sellerApplications:
+                        type: object
+                        properties:
+                          pending:
+                            type: integer
+                          approved:
+                            type: integer
+                          rejected:
+                            type: integer
+  # Upload
+  /uploads/image:
+    post:
+      summary: Upload listing image
+      security:
+        - BearerAuth: []
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '200':
+          description: OK
+  /uploads/document:
+    post:
+      summary: Upload private document (NID)
+      security:
+        - BearerAuth: []
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, documentType]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                documentType:
+                  type: string
+                  enum: [nid, business_license]
+      responses:
+        '200':
+          description: OK
+  /uploads/document/{key}:
+    get:
+      summary: View private document (admin)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: key
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+  # AI Assistant
+  /ai-assistant/chat:
+    post:
+      summary: Chat with AI assistant
+      security:
+        - BearerAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message]
+              properties:
+                message:
+                  type: string
+                context:
+                  type: object
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum: [true]
+                  data:
+                    type: object
+                    properties:
+                      message:
+                        type: string
+                      suggestedListings:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            id:
+                              type: string
+                            title:
+                              type: string
+                            price:
+                              type: integer
+                            condition:
+                              type: string
+                            location:
+                              type: string
+                            image:
+                              type: string
