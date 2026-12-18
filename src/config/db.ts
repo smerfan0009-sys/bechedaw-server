@@ -1,30 +1,30 @@
-import { MongoClient, type Db } from "mongodb";
-import { env } from "./env";
+import { MongoClient, Db } from "mongodb";
+import "dotenv/config";
 
-const globalForMongo = globalThis as unknown as {
-  mongoClient?: MongoClient;
-  mongoPromise?: Promise<MongoClient>;
-};
+const uri = process.env.MONGODB_URI;
 
-export const client =
-  globalForMongo.mongoClient ?? new MongoClient(env.MONGODB_URI);
-
-if (env.NODE_ENV !== "production") {
-  globalForMongo.mongoClient = client;
+if (!uri) {
+  throw new Error("MONGODB_URI is not defined in environment variables");
 }
 
-let dbInstance: Db | null = null;
+let client: MongoClient;
+let db: Db;
+
+declare global {
+  var _mongoClientPromise: Promise<MongoClient> | undefined;
+}
+
+if (!global._mongoClientPromise) {
+  client = new MongoClient(uri);
+  global._mongoClientPromise = client.connect();
+}
+
+export const clientPromise = global._mongoClientPromise;
 
 export async function connectDB(): Promise<Db> {
-  if (dbInstance) return dbInstance;
-
-  if (!globalForMongo.mongoPromise) {
-    globalForMongo.mongoPromise = client.connect();
+  if (!db) {
+    const connectedClient = await clientPromise;
+    db = connectedClient.db();
   }
-
-  await globalForMongo.mongoPromise;
-  dbInstance = client.db(env.MONGODB_DB_NAME);
-  return dbInstance;
+  return db;
 }
-
-export const db = client.db(env.MONGODB_DB_NAME);

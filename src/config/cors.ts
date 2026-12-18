@@ -1,17 +1,14 @@
 import cors from "cors";
-import { env } from "./env";
 
-const allowedOrigins = [
-  env.CLIENT_URL,
-  "http://localhost:3000",
-];
+const allowedOrigins = [process.env.CLIENT_URL || "http://localhost:3000"];
 
 export const corsMiddleware = cors({
   origin: (origin, callback) => {
     if (!origin || allowedOrigins.includes(origin)) {
-      return callback(null, true);
+      callback(null, true);
+    } else {
+      callback(new Error("Not allowed by CORS"));
     }
-    return callback(new Error(`CORS blocked for origin: ${origin}`));
   },
   credentials: true,
   methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],

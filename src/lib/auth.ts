@@ -1,15 +1,15 @@
 import { betterAuth } from "better-auth";
 import { mongodbAdapter } from "better-auth/adapters/mongodb";
-import { client, db } from "../config/db";
-import { env } from "../config/env";
+import { jwt } from "better-auth/plugins";
+import { connectDB } from "../config/db";
 
-const isProd = env.NODE_ENV === "production";
+const db = await connectDB();
 
 export const auth = betterAuth({
-  baseURL: env.BETTER_AUTH_URL,
-  secret: env.BETTER_AUTH_SECRET,
-  database: mongodbAdapter(db, { client }),
-  trustedOrigins: [env.CLIENT_URL, "http://localhost:3000"],
+  database: mongodbAdapter(db),
+  secret: process.env.BETTER_AUTH_SECRET,
+  baseURL: process.env.BETTER_AUTH_URL || "http://localhost:4000",
+  trustedOrigins: [process.env.CLIENT_URL || "http://localhost:3000"],
   emailAndPassword: {
     enabled: true,
   },
@@ -34,11 +34,7 @@ export const auth = betterAuth({
       },
     },
   },
-  advanced: {
-    defaultCookieAttributes: {
-      sameSite: isProd ? "none" : "lax",
-      secure: isProd,
-      httpOnly: true,
-    },
-  },
+  plugins: [
+    jwt(),
+  ],
 });
