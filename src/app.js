@@ -1,0 +1,20 @@
+import express from "express";
+import { toNodeHandler } from "better-auth/node";
+import { auth } from "./lib/auth.js";
+import { corsMiddleware } from "./config/cors.js";
+import routes from "./routes/index.js";
+const app = express();
+// 1. CORS Middleware
+app.use(corsMiddleware);
+// 2. BetterAuth Routes (express.json() এর আগে থাকতে হবে)
+app.all("/api/auth/*splat", toNodeHandler(auth));
+// 3. Body Parsers
+app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
+// 4. Check
+app.get("/", (_req, res) => {
+    res.json({ success: true, message: "Bechedaw Server is running" });
+});
+// 5. API Routes
+app.use("/api", routes);
+export default app;

@@ -1,20 +1,8 @@
 import type { Request, Response, NextFunction } from "express";
+
 import { getUserProfile, updateUserProfile } from "./upload.service.js";
+
 import { imgbbClient } from "../../infrastructure/imgbb/client.js";
-
-
-interface UploadedFile {
-  buffer: Buffer;
-  originalname: string;
-  mimetype: string;
-  size: number;
-}
-
-interface UploadRequest extends Request {
-  file?: UploadedFile;
-  files?: UploadedFile[];
-}
-
 
 export async function getMyProfile(
   req: Request,
@@ -132,7 +120,7 @@ export async function uploadAvatar(
   next: NextFunction,
 ) {
   try {
-    const file = (req as UploadRequest).file;
+    const file = req.file;
 
     if (!file) {
       return res.status(400).json({
@@ -172,7 +160,7 @@ export async function uploadListingImages(
   next: NextFunction,
 ) {
   try {
-    const files = (req as UploadRequest).files;
+const files = req.files as Express.Multer.File[] | undefined;
 
     if (!files || files.length === 0) {
       return res.status(400).json({
@@ -201,6 +189,7 @@ export async function uploadListingImages(
     next(error);
   }
 }
+
 export const uploadController = {
   getMyProfile,
   updateMyProfile,
