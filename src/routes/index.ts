@@ -5,6 +5,7 @@ import {
   requireRole,
 } from "../middleware/require-role.js";
 import { sellerApplicationRouter } from "../modules/seller-application/sa.routes.js";
+import { uploadRoutes } from "../modules/upload/upload.routes";
 
 const router = Router();
 
@@ -13,6 +14,7 @@ router.get("/me", requireAuth, (req, res) => {
 });
 
 router.use("/seller-applications", sellerApplicationRouter);
+router.use("/upload", uploadRoutes);
 
 router.post(
   "/listings",

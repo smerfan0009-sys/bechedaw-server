@@ -1,5 +1,12 @@
-import "dotenv/config";
+import dotenv from "dotenv";
+import path from "path";
 import { z } from "zod";
+
+// প্রোডাকশন না হলে .env.local আগে লোড করবে, এরপর .env
+if (process.env.NODE_ENV !== "production") {
+  dotenv.config({ path: path.resolve(process.cwd(), ".env.local") });
+}
+dotenv.config();
 
 const envSchema = z.object({
   NODE_ENV: z
@@ -15,6 +22,7 @@ const envSchema = z.object({
   CLIENT_URL: z.string().url().default("http://localhost:3000"),
   GOOGLE_CLIENT_ID: z.string().min(1, "GOOGLE_CLIENT_ID is required"),
   GOOGLE_CLIENT_SECRET: z.string().min(1, "GOOGLE_CLIENT_SECRET is required"),
+  IMGBB_API_KEY: z.string().min(1, "IMGBB_API_KEY is required"),
 });
 
 export const env = envSchema.parse(process.env);
