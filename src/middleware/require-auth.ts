@@ -37,7 +37,7 @@ function extractBearerToken(req: Request): string | null {
 
 async function loadFreshUserState(userId: string) {
   const db = await connectDB();
-  const users = db.collection("users");
+  const users = db.collection("user");
   const filter = ObjectId.isValid(userId)
     ? { $or: [{ _id: new ObjectId(userId) }, { id: userId }] }
     : { $or: [{ id: userId }, { _id: userId as unknown as ObjectId }] };

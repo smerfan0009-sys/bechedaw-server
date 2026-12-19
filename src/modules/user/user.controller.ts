@@ -1,30 +1,34 @@
 import type { Request, Response, NextFunction } from "express";
 import { getUserProfile, updateUserProfile } from "./user.service.js";
 
-export async function getMyProfile(
-  req: Request,
-  res: Response,
-  next: NextFunction,
-) {
-  try {
-    const user = await getUserProfile(req.user!.id);
+export async function getMyProfile(req: Request, res: Response) {
+  const profile = await getUserProfile(req.user!.id);
 
-    if (!user) {
-      return res.status(404).json({
-        success: false,
-        error: {
-          code: "USER_NOT_FOUND",
-          message: "User profile not found",
-        },
-      });
-    }
-
-    return res.json({
-      success: true,
-      data: { user },
+  if (!profile) {
+    return res.status(404).json({
+      success: false,
+      error: {
+        code: "USER_NOT_FOUND",
+        message: "User profile not found",
+      },
     });
-  } catch (error) {
-    next(error);
+  }
+
+  return res.status(200).json({
+    success: true,
+    data: { user: profile },
+  });
+}
+
+function isValidImageUrl(value: string): boolean {
+  if (!value) return true;
+
+  try {
+    const url = new URL(value);
+
+    return ["http:", "https:"].includes(url.protocol) && Boolean(url.hostname);
+  } catch {
+    return false;
   }
 }
 
@@ -34,13 +38,17 @@ export async function updateMyProfile(
   next: NextFunction,
 ) {
   try {
-    const { name, phone, image } = req.body ?? {};
+    const { name, phone, address, image } = req.body ?? {};
 
-    if (
-      typeof name !== "string" ||
-      name.trim().length < 2 ||
-      name.trim().length > 60
-    ) {
+    const normalizedName = typeof name === "string" ? name.trim() : "";
+
+    const normalizedPhone = typeof phone === "string" ? phone.trim() : "";
+
+    const normalizedAddress = typeof address === "string" ? address.trim() : "";
+
+    const normalizedImage = typeof image === "string" ? image.trim() : "";
+
+    if (normalizedName.length < 2 || normalizedName.length > 60) {
       return res.status(400).json({
         success: false,
         error: {
@@ -50,7 +58,7 @@ export async function updateMyProfile(
       });
     }
 
-    if (typeof phone !== "string" || phone.length > 20) {
+    if (typeof phone !== "string" || normalizedPhone.length > 20) {
       return res.status(400).json({
         success: false,
         error: {
@@ -60,10 +68,20 @@ export async function updateMyProfile(
       });
     }
 
+    if (typeof address !== "string" || normalizedAddress.length > 200) {
+      return res.status(400).json({
+        success: false,
+        error: {
+          code: "INVALID_ADDRESS",
+          message: "Address must not exceed 200 characters",
+        },
+      });
+    }
+
     if (
       typeof image !== "string" ||
-      image.length > 2048 ||
-      (image !== "" && !/^https?:\/\/\S+$/i.test(image))
+      normalizedImage.length > 2048 ||
+      !isValidImageUrl(normalizedImage)
     ) {
       return res.status(400).json({
         success: false,
@@ -75,9 +93,10 @@ export async function updateMyProfile(
     }
 
     const user = await updateUserProfile(req.user!.id, {
-      name: name.trim(),
-      phone: phone.trim(),
-      image: image.trim(),
+      name: normalizedName,
+      phone: normalizedPhone,
+      address: normalizedAddress,
+      image: normalizedImage,
     });
 
     if (!user) {
@@ -90,7 +109,7 @@ export async function updateMyProfile(
       });
     }
 
-    return res.json({
+    return res.status(200).json({
       success: true,
       message: "Profile updated successfully",
       data: { user },

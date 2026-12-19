@@ -1,21 +1,61 @@
-import { imgbbClient } from "../../infrastructure/imgbb/client";
-import { ImgBBImageResponse } from "../../infrastructure/imgbb/types";
+import { ObjectId } from "mongodb";
+import { connectDB } from "../../config/db.js";
 
-export class UploadService {
-  async uploadSingleImage(
-    file: Express.Multer.File,
-  ): Promise<ImgBBImageResponse> {
-    return await imgbbClient.uploadImage(file.buffer, file.originalname);
+const getUserFilter = (userId: string) => {
+  if (ObjectId.isValid(userId)) {
+    return {
+      $or: [{ _id: new ObjectId(userId) }, { id: userId }],
+    };
   }
 
-  async uploadMultipleImages(
-    files: Express.Multer.File[],
-  ): Promise<ImgBBImageResponse[]> {
-    const uploadPromises = files.map((file) =>
-      imgbbClient.uploadImage(file.buffer, file.originalname),
-    );
-    return await Promise.all(uploadPromises);
-  }
+  return { id: userId };
+};
+
+const profileProjection = {
+  email: 1,
+  name: 1,
+  image: 1,
+  phone: 1,
+  address: 1,
+  role: 1,
+  sellerStatus: 1,
+  isBanned: 1,
+  emailVerified: 1,
+  createdAt: 1,
+  updatedAt: 1,
+};
+
+export async function getUserProfile(userId: string) {
+  const db = await connectDB();
+
+  return db
+    .collection("user")
+    .findOne(getUserFilter(userId), { projection: profileProjection });
 }
 
-export const uploadService = new UploadService();
+export async function updateUserProfile(
+  userId: string,
+  input: {
+    name: string;
+    phone: string;
+    address: string;
+    image: string;
+  },
+) {
+  const db = await connectDB();
+  const user = db.collection("user");
+
+  const result = await user.updateOne(getUserFilter(userId), {
+    $set: {
+      name: input.name,
+      phone: input.phone,
+      address: input.address,
+      image: input.image,
+      updatedAt: new Date(),
+    },
+  });
+
+  if (!result.matchedCount) return null;
+
+  return getUserProfile(userId);
+}
