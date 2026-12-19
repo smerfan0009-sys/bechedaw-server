@@ -37,7 +37,7 @@ export class SellerApplicationService {
     async createApplication(actor, input) {
         const db = await connectDB();
         const apps = db.collection("sellerApplications");
-        const users = db.collection("users");
+        const users = db.collection("user");
         const userDoc = await users.findOne(userIdFilter(actor.id), {
             projection: { role: 1, sellerStatus: 1 },
         });
@@ -107,7 +107,7 @@ export class SellerApplicationService {
             },
             {
                 $lookup: {
-                    from: "users",
+                    from: "user",
                     let: { uidStr: "$userId", uidObj: "$userObjectId" },
                     pipeline: [
                         {
@@ -146,7 +146,7 @@ export class SellerApplicationService {
         const now = new Date();
         const executeDecision = async (session) => {
             const apps = db.collection("sellerApplications");
-            const users = db.collection("users");
+            const users = db.collection("user");
             const application = await apps.findOne({ _id: appObjectId }, { session });
             if (!application) {
                 throw new ServiceError(404, "APPLICATION_NOT_FOUND", "Seller application not found");
@@ -218,7 +218,7 @@ export class SellerApplicationService {
         const appObjectId = parseObjectId(applicationId, "application ID");
         const db = await connectDB();
         const apps = db.collection("sellerApplications");
-        const users = db.collection("users");
+        const users = db.collection("user");
         const now = new Date();
         const application = await apps.findOne({ _id: appObjectId });
         if (!application) {

@@ -43,9 +43,13 @@ function parseObjectId(id: string, label = "ID"): ObjectId {
 }
 
 function userIdFilter(userId: string) {
-  return ObjectId.isValid(userId)
-    ? { $or: [{ _id: new ObjectId(userId) }, { id: userId }] }
-    : { $or: [{ id: userId }, { _id: userId as unknown as ObjectId }] };
+  if (!ObjectId.isValid(userId)) {
+    throw new ServiceError(400, "INVALID_USER_ID", "Invalid user ID");
+  }
+
+  return {
+    _id: new ObjectId(userId),
+  };
 }
 
 async function createNotificationSafe(
@@ -75,7 +79,7 @@ export class SellerApplicationService {
   ) {
     const db = await connectDB();
     const apps = db.collection<SellerApplicationDoc>("sellerApplications");
-    const users = db.collection("users");
+    const users = db.collection("user");
 
     const userDoc = await users.findOne(userIdFilter(actor.id), {
       projection: { role: 1, sellerStatus: 1 },
@@ -123,12 +127,12 @@ export class SellerApplicationService {
     const result = await apps.insertOne(doc as SellerApplicationDoc);
 
     // Keep user's sellerStatus in sync if they already have seller role
-    if (userDoc.role === "seller") {
-      await users.updateOne(userIdFilter(actor.id), {
-        $set: { sellerStatus: "pending", updatedAt: now },
-      });
-    }
-
+    await users.updateOne(userIdFilter(actor.id), {
+      $set: {
+        sellerStatus: "pending",
+        updatedAt: now,
+      },
+    });
     return { _id: result.insertedId, ...doc };
   }
 
@@ -165,7 +169,7 @@ export class SellerApplicationService {
         },
         {
           $lookup: {
-            from: "users",
+            from: "user",
             let: { uidStr: "$userId", uidObj: "$userObjectId" },
             pipeline: [
               {
@@ -206,7 +210,7 @@ export class SellerApplicationService {
 
     const executeDecision = async (session?: ClientSession) => {
       const apps = db.collection<SellerApplicationDoc>("sellerApplications");
-      const users = db.collection("users");
+      const users = db.collection("user");
 
       const application = await apps.findOne({ _id: appObjectId }, { session });
 
@@ -318,7 +322,7 @@ export class SellerApplicationService {
     const appObjectId = parseObjectId(applicationId, "application ID");
     const db = await connectDB();
     const apps = db.collection<SellerApplicationDoc>("sellerApplications");
-    const users = db.collection("users");
+    const users = db.collection("user");
     const now = new Date();
 
     const application = await apps.findOne({ _id: appObjectId });
