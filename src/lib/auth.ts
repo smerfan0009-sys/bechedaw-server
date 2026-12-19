@@ -6,11 +6,18 @@ import { env } from "../config/env";
 
 const db = await connectDB();
 
+const isProd = process.env.NODE_ENV === "production";
+const clientOrigin = env.CLIENT_URL.replace(/\/+$/, "");
+const baseUrl = env.BETTER_AUTH_URL.replace(/\/+$/, "");
+
 export const auth = betterAuth({
   database: mongodbAdapter(db),
   secret: env.BETTER_AUTH_SECRET,
-  baseURL: env.BETTER_AUTH_URL,
-  trustedOrigins: [env.CLIENT_URL],
+  baseURL: baseUrl,
+  trustedOrigins: [
+    clientOrigin,
+    ...(isProd ? [] : ["http://localhost:3000", "http://127.0.0.1:3000"]),
+  ],
   emailAndPassword: {
     enabled: true,
   },
@@ -18,6 +25,14 @@ export const auth = betterAuth({
     google: {
       clientId: env.GOOGLE_CLIENT_ID,
       clientSecret: env.GOOGLE_CLIENT_SECRET,
+    },
+  },
+  advanced: {
+    defaultCookieAttributes: {
+      sameSite: isProd ? "none" : "lax",
+      secure: isProd,
+      httpOnly: true,
+      path: "/",
     },
   },
   user: {
