@@ -2,16 +2,23 @@ import { betterAuth } from "better-auth";
 import { mongodbAdapter } from "better-auth/adapters/mongodb";
 import { jwt } from "better-auth/plugins";
 import { connectDB } from "../config/db";
+import { env } from "../config/env";
 
 const db = await connectDB();
 
 export const auth = betterAuth({
   database: mongodbAdapter(db),
-  secret: process.env.BETTER_AUTH_SECRET,
-  baseURL: process.env.BETTER_AUTH_URL || "http://localhost:4000",
-  trustedOrigins: [process.env.CLIENT_URL || "http://localhost:3000"],
+  secret: env.BETTER_AUTH_SECRET,
+  baseURL: env.BETTER_AUTH_URL,
+  trustedOrigins: [env.CLIENT_URL],
   emailAndPassword: {
     enabled: true,
+  },
+  socialProviders: {
+    google: {
+      clientId: env.GOOGLE_CLIENT_ID,
+      clientSecret: env.GOOGLE_CLIENT_SECRET,
+    },
   },
   user: {
     additionalFields: {
@@ -34,7 +41,5 @@ export const auth = betterAuth({
       },
     },
   },
-  plugins: [
-    jwt(),
-  ],
+  plugins: [jwt()],
 });

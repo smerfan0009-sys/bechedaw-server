@@ -1,7 +1,9 @@
 import type { NextFunction, Request, Response } from "express";
 import { fromNodeHeaders } from "better-auth/node";
 import { createRemoteJWKSet, jwtVerify } from "jose";
+import { ObjectId } from "mongodb";
 import { auth } from "../lib/auth.js";
+import { connectDB } from "../config/db.js";
 import type {
   AuthContextUser,
   SellerStatus,
@@ -18,12 +20,31 @@ function normalizeRole(role: unknown): UserRole {
   return "user";
 }
 
+function normalizeSellerStatus(status: unknown): SellerStatus | null {
+  if (status === "pending" || status === "approved" || status === "rejected") {
+    return status;
+  }
+  return null;
+}
+
 function extractBearerToken(req: Request): string | null {
   const header = req.headers.authorization;
   if (!header) return null;
-  const [scheme, token] = header.split(" ");
+  const [scheme, token] = header.trim().split(/\s+/);
   if (scheme?.toLowerCase() !== "bearer" || !token) return null;
-  return token.trim();
+  return token;
+}
+
+async function loadFreshUserState(userId: string) {
+  const db = await connectDB();
+  const users = db.collection("users");
+  const filter = ObjectId.isValid(userId)
+    ? { $or: [{ _id: new ObjectId(userId) }, { id: userId }] }
+    : { $or: [{ id: userId }, { _id: userId as unknown as ObjectId }] };
+
+  return users.findOne(filter, {
+    projection: { email: 1, name: 1, role: 1, sellerStatus: 1, isBanned: 1 },
+  });
 }
 
 export async function requireAuth(
@@ -39,17 +60,10 @@ export async function requireAuth(
 
     if (sessionData?.user) {
       const rawUser = sessionData.user as Record<string, unknown>;
-      const user: AuthContextUser = {
-        id: String(rawUser.id),
-        email: String(rawUser.email ?? ""),
-        name: String(rawUser.name ?? ""),
-        role: normalizeRole(rawUser.role),
-        sellerStatus:
-          (rawUser.sellerStatus as SellerStatus | null | undefined) ?? null,
-        isBanned: Boolean(rawUser.isBanned),
-      };
+      const userId = String(rawUser.id);
+      const freshDoc = await loadFreshUserState(userId);
 
-      if (user.isBanned) {
+      if (freshDoc && freshDoc.isBanned === true) {
         return res.status(403).json({
           success: false,
           error: {
@@ -58,6 +72,17 @@ export async function requireAuth(
           },
         });
       }
+
+      const user: AuthContextUser = {
+        id: userId,
+        email: String(freshDoc?.email ?? rawUser.email ?? ""),
+        name: String(freshDoc?.name ?? rawUser.name ?? ""),
+        role: normalizeRole(freshDoc?.role ?? rawUser.role),
+        sellerStatus: normalizeSellerStatus(
+          freshDoc?.sellerStatus ?? rawUser.sellerStatus,
+        ),
+        isBanned: Boolean(freshDoc?.isBanned ?? rawUser.isBanned),
+      };
 
       req.user = user;
       req.session =
@@ -74,9 +99,20 @@ export async function requireAuth(
       });
     }
 
-    const { payload } = await jwtVerify(bearerToken, jwks, {
-      issuer: authBaseUrl,
-    });
+    let payload: Awaited<ReturnType<typeof jwtVerify>>["payload"];
+    try {
+      ({ payload } = await jwtVerify(bearerToken, jwks, {
+        issuer: authBaseUrl,
+      }));
+    } catch {
+      return res.status(401).json({
+        success: false,
+        error: {
+          code: "UNAUTHORIZED",
+          message: "Invalid or expired session/token",
+        },
+      });
+    }
 
     const userId =
       typeof payload.sub === "string" ? payload.sub : String(payload.id ?? "");
@@ -87,33 +123,37 @@ export async function requireAuth(
       });
     }
 
-    const user: AuthContextUser = {
-      id: userId,
-      email: typeof payload.email === "string" ? payload.email : "",
-      name: typeof payload.name === "string" ? payload.name : "",
-      role: normalizeRole(payload.role),
-      sellerStatus:
-        (payload.sellerStatus as SellerStatus | null | undefined) ?? null,
-      isBanned: Boolean(payload.isBanned),
-    };
-
-    if (user.isBanned) {
-      return res.status(403).json({
+    const freshDoc = await loadFreshUserState(userId);
+    if (!freshDoc) {
+      return res.status(401).json({
         success: false,
-        error: { code: "FORBIDDEN", message: "Account is suspended or banned" },
+        error: { code: "UNAUTHORIZED", message: "User no longer exists" },
       });
     }
+
+    if (freshDoc.isBanned === true) {
+      return res.status(403).json({
+        success: false,
+        error: {
+          code: "FORBIDDEN",
+          message: "Account is suspended or banned",
+        },
+      });
+    }
+
+    const user: AuthContextUser = {
+      id: String(freshDoc._id ?? userId),
+      email: String(freshDoc.email ?? payload.email ?? ""),
+      name: String(freshDoc.name ?? payload.name ?? ""),
+      role: normalizeRole(freshDoc.role),
+      sellerStatus: normalizeSellerStatus(freshDoc.sellerStatus),
+      isBanned: false,
+    };
 
     req.user = user;
     req.session = null;
     return next();
-  } catch {
-    return res.status(401).json({
-      success: false,
-      error: {
-        code: "UNAUTHORIZED",
-        message: "Invalid or expired session/token",
-      },
-    });
+  } catch (err) {
+    return next(err);
   }
 }
