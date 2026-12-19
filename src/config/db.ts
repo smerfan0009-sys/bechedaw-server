@@ -2,7 +2,6 @@ import { MongoClient, Db } from "mongodb";
 import dotenv from "dotenv";
 dotenv.config({ path: ".env.local" });
 
-
 const uri = process.env.MONGODB_URI;
 
 if (!uri) {
@@ -26,7 +25,8 @@ export const clientPromise = global._mongoClientPromise;
 export async function connectDB(): Promise<Db> {
   if (!db) {
     const connectedClient = await clientPromise;
-    db = connectedClient.db();
+    db = connectedClient.db("bechedaw");
+    console.log("Connected to MongoDB Database:", db.databaseName);
   }
   return db;
 }
