@@ -12,6 +12,8 @@ export interface ListingDoc {
   location: string;
   status: "pending" | "approved" | "rejected";
   isFeatured: boolean;
+  isActive?: boolean;
+  rejectionReason?: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -36,4 +38,5 @@ export interface UpdateListingInput {
   location?: string;
   status?: "pending" | "approved" | "rejected";
   isFeatured?: boolean;
+  rejectionReason?: string | null;
 }

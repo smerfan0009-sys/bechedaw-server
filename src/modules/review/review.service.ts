@@ -3,6 +3,7 @@ import { connectDB } from "../../config/db.js";
 import { ServiceError } from "../../lib/http-error.js";
 import type { CreateReviewInput, ReviewDoc } from "./review.model.js";
 import { ReviewRepository } from "./review.repository.js";
+import { notificationService } from "../notification/notification.service.js";
 
 function parseObjectId(value: string, label: string): ObjectId {
   if (!ObjectId.isValid(value)) {
@@ -76,6 +77,22 @@ export class ReviewService {
 
     try {
       const createdReview = await repository.create(review);
+
+      if (!createdReview) {
+        throw new ServiceError(
+          500,
+          "REVIEW_CREATE_FAILED",
+          "Failed to create review",
+        );
+      }
+
+      await notificationService.notifyReviewReceived({
+        _id: createdReview._id,
+        orderId: createdReview.orderId,
+        reviewerId: createdReview.reviewerId,
+        sellerId: createdReview.sellerId,
+        rating: createdReview.rating,
+      });
 
       return createdReview;
     } catch (error) {

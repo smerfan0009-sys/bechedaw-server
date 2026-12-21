@@ -12,12 +12,19 @@ import { orderRouter } from "../modules/order/order.routes.js";
 import categoryRouter from "../modules/category/category.routes.js";
 import listingRouter from "../modules/listing/listing.routes.js";
 import analyticsRouter from "../modules/analytics/analytics.routes.js";
+import { notificationRouter } from "../modules/notification/notification.routes.js";
+import { aiAssistantRouter } from "../modules/ai-assistant/ai.routes.js";
 
 const router = Router();
 
 router.get("/me", requireAuth, (req, res) => {
   res.json({ success: true, data: { user: req.user } });
 });
+
+router.get("/admin/users", requireAuth, requireRole("admin"), (req, res) => {
+  res.json({ success: true, data: [] });
+});
+
 
 router.use("/seller-applications", sellerApplicationRouter);
 router.use("/upload", uploadRoutes);
@@ -27,9 +34,8 @@ router.use("/orders", orderRouter);
 router.use("/categories", categoryRouter);
 router.use("/listings", listingRouter);
 router.use("/analytics", analyticsRouter);
+router.use("/notifications", notificationRouter);
+router.use("/ai-assistant", aiAssistantRouter);
 
-router.get("/admin/users", requireAuth, requireRole("admin"), (req, res) => {
-  res.json({ success: true, data: [] });
-});
 
 export default router;

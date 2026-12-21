@@ -152,6 +152,16 @@ async function createIndexes() {
         key: { userId: 1, isRead: 1, createdAt: -1 },
         name: "idx_notif_user_unread",
       },
+      {
+        key: { createdAt: -1 },
+        name: "idx_notif_created",
+      },
+      {
+        key: { userId: 1, dedupeKey: 1 },
+        name: "idx_notif_user_dedupe_unique",
+        unique: true,
+        partialFilterExpression: { dedupeKey: { $type: "string" } },
+      },
     ]);
 
     console.log("All MongoDB indexes created successfully!");

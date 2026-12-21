@@ -1,6 +1,10 @@
-import { ObjectId, type ClientSession, type Db } from "mongodb";
+import { ObjectId, type ClientSession } from "mongodb";
 import { connectDB } from "../../config/db.js";
+import { ServiceError } from "../../lib/http-error.js";
 import type { AuthContextUser } from "../../types/express.js";
+import { notificationService } from "../notification/notification.service.js";
+
+export { ServiceError };
 
 export type ApplicationStatus = "pending" | "approved" | "rejected";
 
@@ -24,17 +28,6 @@ export interface CreateSellerApplicationInput {
   nidOrDocument: string;
 }
 
-export class ServiceError extends Error {
-  constructor(
-    public readonly statusCode: number,
-    public readonly code: string,
-    message: string,
-  ) {
-    super(message);
-    this.name = "ServiceError";
-  }
-}
-
 function parseObjectId(id: string, label = "ID"): ObjectId {
   if (!ObjectId.isValid(id)) {
     throw new ServiceError(400, "INVALID_ID", `Invalid ${label}`);
@@ -50,26 +43,6 @@ function userIdFilter(userId: string) {
   return {
     _id: new ObjectId(userId),
   };
-}
-
-async function createNotificationSafe(
-  db: Db,
-  payload: {
-    userId: string;
-    title: string;
-    message: string;
-    type: "seller_application";
-  },
-): Promise<void> {
-  try {
-    await db.collection("notifications").insertOne({
-      ...payload,
-      isRead: false,
-      createdAt: new Date(),
-    });
-  } catch {
-    // Non-blocking: do not fail the approval/rejection transaction
-  }
 }
 
 export class SellerApplicationService {
@@ -133,6 +106,13 @@ export class SellerApplicationService {
         updatedAt: now,
       },
     });
+
+    await notificationService.notifySellerApplicationSubmitted(
+      actor.id,
+      { _id: result.insertedId, businessName: doc.businessName, status: "pending" },
+      actor.name,
+    );
+
     return { _id: result.insertedId, ...doc };
   }
 
@@ -304,12 +284,11 @@ export class SellerApplicationService {
       await session.endSession();
     }
 
-    await createNotificationSafe(db, {
-      userId: updatedApplication!.userId,
-      title: "Seller Application Approved",
-      message: `Your shop "${updatedApplication!.businessName}" is approved. You can now create listings.`,
-      type: "seller_application",
-    });
+    await notificationService.notifySellerApplicationDecision(
+      updatedApplication!.userId,
+      updatedApplication!,
+      "approved",
+    );
 
     return updatedApplication!;
   }
@@ -381,13 +360,11 @@ export class SellerApplicationService {
       });
     }
 
-    await createNotificationSafe(db, {
-      userId: updatedApp.userId,
-      title: "Seller Application Rejected",
-      message:
-        updatedApp.rejectionReason || "Your seller application was rejected.",
-      type: "seller_application",
-    });
+    await notificationService.notifySellerApplicationDecision(
+      updatedApp.userId,
+      updatedApp,
+      "rejected",
+    );
 
     return updatedApp;
   }

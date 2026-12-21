@@ -23,6 +23,9 @@ const envSchema = z.object({
   GOOGLE_CLIENT_ID: z.string().min(1, "GOOGLE_CLIENT_ID is required"),
   GOOGLE_CLIENT_SECRET: z.string().min(1, "GOOGLE_CLIENT_SECRET is required"),
   IMGBB_API_KEY: z.string().min(1, "IMGBB_API_KEY is required"),
+  GEMINI_API_KEY: z.string().min(1).optional(),
+  GEMINI_MODEL: z.string().default("gemini-1.5-flash"),
+  GEMINI_TIMEOUT_MS: z.coerce.number().default(30000),
 });
 
 export const env = envSchema.parse(process.env);

@@ -3,6 +3,7 @@ import { connectDB } from "../../config/db.js";
 import { ServiceError } from "../../lib/http-error.js";
 import type { OrderActor, OrderStatus } from "./order.model.js";
 import { OrderRepository } from "./order.repository.js";
+import { notificationService } from "../notification/notification.service.js";
 
 function parseObjectId(value: string, label: string): ObjectId {
   if (!ObjectId.isValid(value)) {
@@ -129,6 +130,18 @@ export class OrderService {
         "Order status changed. Please refresh and try again.",
       );
     }
+
+    await notificationService.notifyOrderStatusChanged(
+      {
+        _id: updatedOrder._id,
+        buyerId: updatedOrder.buyerId,
+        sellerId: updatedOrder.sellerId,
+        amount: updatedOrder.amount,
+        status: updatedOrder.status,
+        paymentStatus: updatedOrder.paymentStatus,
+      },
+      nextStatus,
+    );
 
     return updatedOrder;
   }

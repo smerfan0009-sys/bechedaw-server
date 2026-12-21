@@ -1,20 +1,18 @@
 import { ObjectId } from "mongodb";
 import { connectDB } from "../../config/db.js";
+import { ServiceError } from "../../lib/http-error.js";
+import { notificationService } from "../notification/notification.service.js";
 import type {
   ListingDoc,
   CreateListingInput,
   UpdateListingInput,
 } from "./listing.model.js";
 
-async function getListingFilter(sellerId?: string, status?: string) {
-  const filter: any = {};
-  if (sellerId) {
-    filter.sellerId = new ObjectId(sellerId);
+function parseObjectId(value: string, label: string): ObjectId {
+  if (!ObjectId.isValid(value)) {
+    throw new ServiceError(400, "INVALID_ID", `Invalid ${label}`);
   }
-  if (status) {
-    filter.status = status;
-  }
-  return filter;
+  return new ObjectId(value);
 }
 
 export async function createListing(
@@ -24,6 +22,7 @@ export async function createListing(
 ) {
   const db = await connectDB();
   const listings = db.collection<ListingDoc>("listings");
+  const sellerObjectId = parseObjectId(sellerId, "seller ID");
 
   // Verify category exists
   const category = await db
@@ -31,12 +30,16 @@ export async function createListing(
     .findOne({ slug: categorySlug });
 
   if (!category) {
-    throw new Error(`Category with slug "${categorySlug}" not found`);
+    throw new ServiceError(
+      404,
+      "CATEGORY_NOT_FOUND",
+      `Category with slug "${categorySlug}" not found`,
+    );
   }
 
   const now = new Date();
   const doc: Omit<ListingDoc, "_id"> = {
-    sellerId: new ObjectId(sellerId),
+    sellerId: sellerObjectId,
     categoryId: new ObjectId(category._id),
     title: input.title.trim(),
     description: input.description.trim(),
@@ -67,7 +70,10 @@ export async function getListings(filters: {
   const db = await connectDB();
   const listings = db.collection<ListingDoc>("listings");
 
-  const filter: any = { status: "approved" }; // Only show approved listings by default
+  const filter: Record<string, unknown> = {
+    status: "approved", // Only show approved listings by default
+    isActive: { $ne: false },
+  };
 
   if (filters.categorySlug) {
     // Look up category by slug
@@ -80,10 +86,10 @@ export async function getListings(filters: {
   }
 
   if (filters.minPrice !== undefined) {
-    filter.price = { ...filter.price, $gte: filters.minPrice };
+    filter.price = { ...(filter.price as object), $gte: filters.minPrice };
   }
   if (filters.maxPrice !== undefined) {
-    filter.price = { ...filter.price, $lte: filters.maxPrice };
+    filter.price = { ...(filter.price as object), $lte: filters.maxPrice };
   }
   if (filters.condition) {
     filter.condition = filters.condition;
@@ -93,7 +99,7 @@ export async function getListings(filters: {
   }
 
   // Sort
-  const sort: any = {};
+  const sort: Record<string, 1 | -1> = {};
   if (filters.sortBy === "price_asc") {
     sort.price = 1;
   } else if (filters.sortBy === "price_desc") {
@@ -103,7 +109,7 @@ export async function getListings(filters: {
   }
 
   const page = Math.max(1, filters.page || 1);
-  const limit = Math.min(50, filters.limit || 20); // max 50 per page
+  const limit = Math.min(50, Math.max(1, filters.limit || 20)); // max 50 per page
   const skip = (page - 1) * limit;
 
   const [items, total] = await Promise.all([
@@ -127,13 +133,14 @@ export async function getListings(filters: {
 export async function getListingById(listingId: string) {
   const db = await connectDB();
   const listings = db.collection<ListingDoc>("listings");
+  const objectId = parseObjectId(listingId, "listing ID");
 
   const listing = await listings.findOne({
-    _id: new ObjectId(listingId),
+    _id: objectId,
   });
 
   if (!listing) {
-    throw new Error(`Listing with ID "${listingId}" not found`);
+    throw new ServiceError(404, "LISTING_NOT_FOUND", "Listing not found");
   }
   return listing;
 }
@@ -146,18 +153,28 @@ export async function updateListing(
 ) {
   const db = await connectDB();
   const listings = db.collection<ListingDoc>("listings");
+  const listingObjectId = parseObjectId(listingId, "listing ID");
+  const actorObjectId = parseObjectId(actorId, "user ID");
 
-  // Check ownership
-  const existing = await listings.findOne({
-    _id: new ObjectId(listingId),
-    sellerId: new ObjectId(actorId),
-  });
+  // Admin can update any listing; seller can only update their own.
+  const existing = await listings.findOne({ _id: listingObjectId });
 
   if (!existing) {
-    throw new Error("Not authorized to update this listing");
+    throw new ServiceError(404, "LISTING_NOT_FOUND", "Listing not found");
   }
 
-  const updateData: any = {
+  if (
+    actorRole !== "admin" &&
+    existing.sellerId.toString() !== actorObjectId.toString()
+  ) {
+    throw new ServiceError(
+      403,
+      "LISTING_FORBIDDEN",
+      "You are not allowed to update this listing",
+    );
+  }
+
+  const updateData: Record<string, unknown> = {
     updatedAt: new Date(),
   };
 
@@ -178,9 +195,10 @@ export async function updateListing(
     const category = await db
       .collection<{ slug: string; _id: ObjectId }>("categories")
       .findOne({ slug: input.categoryId });
-    if (category) {
-      updateData.categoryId = new ObjectId(category._id);
+    if (!category) {
+      throw new ServiceError(404, "CATEGORY_NOT_FOUND", "Category not found");
     }
+    updateData.categoryId = new ObjectId(category._id);
   }
   if (input.images !== undefined) {
     updateData.images = input.images;
@@ -191,39 +209,95 @@ export async function updateListing(
   if (input.status !== undefined) {
     // Only admin can change status
     if (actorRole !== "admin") {
-      throw new Error("Only admin can change listing status");
+      throw new ServiceError(
+        403,
+        "FORBIDDEN",
+        "Only admin can change listing status",
+      );
     }
     updateData.status = input.status;
+  }
+  if (input.rejectionReason !== undefined) {
+    if (actorRole !== "admin") {
+      throw new ServiceError(
+        403,
+        "FORBIDDEN",
+        "Only admin can set a rejection reason",
+      );
+    }
+    updateData.rejectionReason = input.rejectionReason
+      ? input.rejectionReason.trim()
+      : null;
   }
   if (input.isFeatured !== undefined) {
     // Only admin can change featured status
     if (actorRole !== "admin") {
-      throw new Error("Only admin can change featured status");
+      throw new ServiceError(
+        403,
+        "FORBIDDEN",
+        "Only admin can change featured status",
+      );
     }
     updateData.isFeatured = input.isFeatured;
   }
 
   const result = await listings.findOneAndUpdate(
-    { _id: new ObjectId(listingId) },
+    { _id: listingObjectId },
     { $set: updateData },
     { returnDocument: "after" },
   );
 
   if (!result) {
-    throw new Error(`Listing with ID "${listingId}" not found`);
+    throw new ServiceError(404, "LISTING_NOT_FOUND", "Listing not found");
   }
+
+  if (
+    input.status !== undefined &&
+    result.status !== existing.status &&
+    (result.status === "approved" || result.status === "rejected")
+  ) {
+    await notificationService.notifyListingModerated(
+      {
+        _id: result._id,
+        sellerId: result.sellerId,
+        title: result.title,
+        status: result.status,
+      },
+      result.status,
+      result.rejectionReason,
+    );
+  }
+
   return result;
 }
 
-export async function softDeleteListing(listingId: string, actorId: string, actorRole: string) {
+export async function softDeleteListing(
+  listingId: string,
+  actorId: string,
+  actorRole: string,
+) {
   const db = await connectDB();
   const listings = db.collection<ListingDoc>("listings");
+  const listingObjectId = parseObjectId(listingId, "listing ID");
+
+  const existing = await listings.findOne({ _id: listingObjectId });
+  if (!existing) {
+    throw new ServiceError(404, "LISTING_NOT_FOUND", "Listing not found");
+  }
+
+  if (actorRole !== "admin") {
+    const actorObjectId = parseObjectId(actorId, "user ID");
+    if (existing.sellerId.toString() !== actorObjectId.toString()) {
+      throw new ServiceError(
+        403,
+        "LISTING_FORBIDDEN",
+        "You are not allowed to delete this listing",
+      );
+    }
+  }
 
   const result = await listings.findOneAndUpdate(
-    {
-      _id: new ObjectId(listingId),
-      sellerId: new ObjectId(actorId),
-    },
+    { _id: listingObjectId },
     {
       $set: {
         isActive: false,
@@ -234,7 +308,7 @@ export async function softDeleteListing(listingId: string, actorId: string, acto
   );
 
   if (!result) {
-    throw new Error(`Listing with ID "${listingId}" not found or not owned`);
+    throw new ServiceError(404, "LISTING_NOT_FOUND", "Listing not found");
   }
   return result;
 }
