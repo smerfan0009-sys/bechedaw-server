@@ -1,36 +1,50 @@
 import dotenv from "dotenv";
-dotenv.config({ path: ".env.local" });
-dotenv.config();
+dotenv.config({ path: ".env" });
 
 import { connectDB, clientPromise } from "../config/db";
 
 async function createIndexes() {
   try {
     const db = await connectDB();
+
     console.log(`Creating indexes on database: ${db.databaseName}...`);
 
-    // ১. Users & BetterAuth Collections
+    // 1. Users & BetterAuth Collections
+    // BetterAuth-managed indexes are intentionally excluded.
     await db.collection("user").createIndexes([
-      { key: { email: 1 }, unique: true, name: "idx_user_email_unique" },
-      { key: { role: 1, sellerStatus: 1 }, name: "idx_user_role_sellerStatus" },
-      { key: { isBanned: 1 }, name: "idx_user_isBanned" },
+      {
+        key: { role: 1, sellerStatus: 1 },
+        name: "idx_user_role_sellerStatus",
+      },
+      {
+        key: { isBanned: 1 },
+        name: "idx_user_isBanned",
+      },
     ]);
+
+    // Keep only the application-specific session TTL index.
     await db.collection("session").createIndexes([
-      { key: { token: 1 }, unique: true, name: "idx_session_token_unique" },
-      { key: { userId: 1 }, name: "idx_session_userId" },
-      { key: { expiresAt: 1 }, expireAfterSeconds: 0, name: "idx_session_ttl" },
+      {
+        key: { expiresAt: 1 },
+        expireAfterSeconds: 0,
+        name: "idx_session_ttl",
+      },
     ]);
-    await db
-      .collection("account")
-      .createIndexes([{ key: { userId: 1 }, name: "idx_account_userId" }]);
 
-    // ২. Categories
+    // 2. Categories
     await db.collection("categories").createIndexes([
-      { key: { slug: 1 }, unique: true, name: "idx_category_slug_unique" },
-      { key: { isActive: 1 }, name: "idx_category_active" },
+      {
+        key: { slug: 1 },
+        unique: true,
+        name: "idx_category_slug_unique",
+      },
+      {
+        key: { isActive: 1 },
+        name: "idx_category_active",
+      },
     ]);
 
-    // ৩. Listings (সার্চ, ফিল্টার, সেলার ও স্ট্যাটাস কুয়েরির জন্য)
+    // 3. Listings
     await db.collection("listings").createIndexes([
       {
         key: { slug: 1 },
@@ -38,25 +52,37 @@ async function createIndexes() {
         sparse: true,
         name: "idx_listing_slug",
       },
-      { key: { sellerId: 1, status: 1 }, name: "idx_listing_seller_status" },
+      {
+        key: { sellerId: 1, status: 1 },
+        name: "idx_listing_seller_status",
+      },
       {
         key: { categoryId: 1, status: 1, price: 1 },
         name: "idx_listing_browse",
       },
-      { key: { status: 1, createdAt: -1 }, name: "idx_listing_recent" },
+      {
+        key: { status: 1, createdAt: -1 },
+        name: "idx_listing_recent",
+      },
       {
         key: { title: "text", description: "text" },
         name: "idx_listing_text_search",
       },
     ]);
 
-    // ৪. Seller Applications
+    // 4. Seller Applications
     await db.collection("seller_applications").createIndexes([
-      { key: { userId: 1 }, name: "idx_sa_userId" },
-      { key: { status: 1, createdAt: -1 }, name: "idx_sa_status_created" },
+      {
+        key: { userId: 1 },
+        name: "idx_sa_userId",
+      },
+      {
+        key: { status: 1, createdAt: -1 },
+        name: "idx_sa_status_created",
+      },
     ]);
 
-    // ৫. Orders
+    // 5. Orders
     await db.collection("orders").createIndexes([
       {
         key: { orderNumber: 1 },
@@ -64,41 +90,69 @@ async function createIndexes() {
         sparse: true,
         name: "idx_order_number",
       },
-      { key: { buyerId: 1, createdAt: -1 }, name: "idx_order_buyer" },
+      {
+        key: { buyerId: 1, createdAt: -1 },
+        name: "idx_order_buyer",
+      },
       {
         key: { sellerId: 1, status: 1, createdAt: -1 },
         name: "idx_order_seller",
       },
-      { key: { listingId: 1, status: 1 }, name: "idx_order_listing" },
+      {
+        key: { listingId: 1, status: 1 },
+        name: "idx_order_listing",
+      },
     ]);
 
-    // ৬. Payments (SSLCommerz tran_id ডুপ্লিকেট পেমেন্ট আটকাতে)
+    // 6. Payments
     await db.collection("payments").createIndexes([
       {
         key: { transactionId: 1 },
         unique: true,
         name: "idx_payment_tranId_unique",
       },
-      { key: { orderId: 1 }, name: "idx_payment_orderId" },
-      { key: { status: 1 }, name: "idx_payment_status" },
+      {
+        key: { orderId: 1 },
+        name: "idx_payment_orderId",
+      },
+      {
+        key: { status: 1 },
+        name: "idx_payment_status",
+      },
     ]);
 
-    // ৭. Reviews
-    await db.collection("reviews").createIndexes([
-      { key: { listingId: 1, createdAt: -1 }, name: "idx_review_listing" },
-      { key: { sellerId: 1 }, name: "idx_review_seller" },
-      { key: { orderId: 1 }, unique: true, name: "idx_review_order_unique" },
+    // 7. Reviews
+    const reviewsCollection = db.collection("reviews");
+
+    await reviewsCollection.createIndexes([
+      {
+        key: { listingId: 1, createdAt: -1 },
+        name: "idx_review_listing",
+      },
+      {
+        key: { sellerId: 1 },
+        name: "idx_review_seller",
+      },
+      {
+        key: { reviewerId: 1, createdAt: -1 },
+        name: "idx_review_reviewer",
+      },
+      {
+        key: { orderId: 1, reviewerId: 1 },
+        unique: true,
+        name: "idx_review_order_reviewer_unique",
+      },
     ]);
 
-    // ৮. Notifications
-    await db
-      .collection("notifications")
-      .createIndexes([
-        {
-          key: { userId: 1, isRead: 1, createdAt: -1 },
-          name: "idx_notif_user_unread",
-        },
-      ]);
+    console.log("Review indexes created successfully.");
+
+    // 8. Notifications
+    await db.collection("notifications").createIndexes([
+      {
+        key: { userId: 1, isRead: 1, createdAt: -1 },
+        name: "idx_notif_user_unread",
+      },
+    ]);
 
     console.log("All MongoDB indexes created successfully!");
   } catch (error) {

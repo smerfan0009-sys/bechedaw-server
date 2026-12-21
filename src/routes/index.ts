@@ -7,6 +7,7 @@ import {
 import { sellerApplicationRouter } from "../modules/seller-application/sa.routes.js";
 import { uploadRoutes } from "../modules/upload/upload.routes";
 import { userRouter } from "../modules/user/user.routes.js";
+import { reviewRouter } from "../modules/review/review.routes.js";
 
 const router = Router();
 
@@ -17,6 +18,7 @@ router.get("/me", requireAuth, (req, res) => {
 router.use("/seller-applications", sellerApplicationRouter);
 router.use("/upload", uploadRoutes);
 router.use("/users", userRouter);
+router.use("/reviews", reviewRouter);
 
 router.post(
   "/listings",

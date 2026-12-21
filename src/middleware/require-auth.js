@@ -21,59 +21,86 @@ function extractBearerToken(req) {
     if (!header)
         return null;
     const [scheme, token] = header.trim().split(/\s+/);
-    if (scheme?.toLowerCase() !== "bearer" || !token)
+    if (scheme?.toLowerCase() !== "bearer" || !token) {
         return null;
+    }
     return token;
 }
+/**
+ * Better Auth user ID is stored as MongoDB ObjectId (_id).
+ */
 async function loadFreshUserState(userId) {
+    if (!ObjectId.isValid(userId)) {
+        return null;
+    }
     const db = await connectDB();
-    const users = db.collection("user");
-    const filter = ObjectId.isValid(userId)
-        ? { $or: [{ _id: new ObjectId(userId) }, { id: userId }] }
-        : { $or: [{ id: userId }, { _id: userId }] };
-    return users.findOne(filter, {
-        projection: { email: 1, name: 1, role: 1, sellerStatus: 1, isBanned: 1 },
+    return db.collection("user").findOne({
+        _id: new ObjectId(userId),
+    }, {
+        projection: {
+            email: 1,
+            name: 1,
+            role: 1,
+            sellerStatus: 1,
+            isBanned: 1,
+        },
+    });
+}
+function unauthorized(res, message) {
+    return res.status(401).json({
+        success: false,
+        error: {
+            code: "UNAUTHORIZED",
+            message,
+        },
+    });
+}
+function forbidden(res) {
+    return res.status(403).json({
+        success: false,
+        error: {
+            code: "FORBIDDEN",
+            message: "Account is suspended or banned",
+        },
     });
 }
 export async function requireAuth(req, res, next) {
     try {
-        // 1. Primary path: BetterAuth session cookie / headers
+        // 1. Primary authentication: Better Auth session
         const sessionData = await auth.api.getSession({
             headers: fromNodeHeaders(req.headers),
         });
         if (sessionData?.user) {
             const rawUser = sessionData.user;
-            const userId = String(rawUser.id);
+            const userId = String(rawUser.id ?? "");
+            if (!userId) {
+                return unauthorized(res, "Invalid session user ID");
+            }
             const freshDoc = await loadFreshUserState(userId);
-            if (freshDoc && freshDoc.isBanned === true) {
-                return res.status(403).json({
-                    success: false,
-                    error: {
-                        code: "FORBIDDEN",
-                        message: "Account is suspended or banned",
-                    },
-                });
+            // Never trust a session if its database user no longer exists.
+            if (!freshDoc) {
+                return unauthorized(res, "User no longer exists");
+            }
+            if (freshDoc.isBanned === true) {
+                return forbidden(res);
             }
             const user = {
-                id: userId,
-                email: String(freshDoc?.email ?? rawUser.email ?? ""),
-                name: String(freshDoc?.name ?? rawUser.name ?? ""),
-                role: normalizeRole(freshDoc?.role ?? rawUser.role),
-                sellerStatus: normalizeSellerStatus(freshDoc?.sellerStatus ?? rawUser.sellerStatus),
-                isBanned: Boolean(freshDoc?.isBanned ?? rawUser.isBanned),
+                id: freshDoc._id.toString(),
+                email: String(freshDoc.email ?? rawUser.email ?? ""),
+                name: String(freshDoc.name ?? rawUser.name ?? ""),
+                role: normalizeRole(freshDoc.role),
+                sellerStatus: normalizeSellerStatus(freshDoc.sellerStatus),
+                isBanned: Boolean(freshDoc.isBanned),
             };
             req.user = user;
             req.session =
                 sessionData.session ?? null;
             return next();
         }
-        // 2. Fallback path: Bearer JWT verified against BetterAuth JWKS
+        // 2. Fallback authentication: Better Auth JWT
         const bearerToken = extractBearerToken(req);
         if (!bearerToken) {
-            return res.status(401).json({
-                success: false,
-                error: { code: "UNAUTHORIZED", message: "Authentication required" },
-            });
+            return unauthorized(res, "Authentication required");
         }
         let payload;
         try {
@@ -82,44 +109,30 @@ export async function requireAuth(req, res, next) {
             }));
         }
         catch {
-            return res.status(401).json({
-                success: false,
-                error: {
-                    code: "UNAUTHORIZED",
-                    message: "Invalid or expired session/token",
-                },
-            });
+            return unauthorized(res, "Invalid or expired session/token");
         }
-        const userId = typeof payload.sub === "string" ? payload.sub : String(payload.id ?? "");
+        const userId = typeof payload.sub === "string"
+            ? payload.sub
+            : typeof payload.id === "string"
+                ? payload.id
+                : "";
         if (!userId) {
-            return res.status(401).json({
-                success: false,
-                error: { code: "UNAUTHORIZED", message: "Invalid token subject" },
-            });
+            return unauthorized(res, "Invalid token subject");
         }
         const freshDoc = await loadFreshUserState(userId);
         if (!freshDoc) {
-            return res.status(401).json({
-                success: false,
-                error: { code: "UNAUTHORIZED", message: "User no longer exists" },
-            });
+            return unauthorized(res, "User no longer exists");
         }
         if (freshDoc.isBanned === true) {
-            return res.status(403).json({
-                success: false,
-                error: {
-                    code: "FORBIDDEN",
-                    message: "Account is suspended or banned",
-                },
-            });
+            return forbidden(res);
         }
         const user = {
-            id: String(freshDoc._id ?? userId),
+            id: freshDoc._id.toString(),
             email: String(freshDoc.email ?? payload.email ?? ""),
             name: String(freshDoc.name ?? payload.name ?? ""),
             role: normalizeRole(freshDoc.role),
             sellerStatus: normalizeSellerStatus(freshDoc.sellerStatus),
-            isBanned: false,
+            isBanned: Boolean(freshDoc.isBanned),
         };
         req.user = user;
         req.session = null;

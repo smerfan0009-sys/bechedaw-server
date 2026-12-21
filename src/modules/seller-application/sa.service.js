@@ -17,9 +17,12 @@ function parseObjectId(id, label = "ID") {
     return new ObjectId(id);
 }
 function userIdFilter(userId) {
-    return ObjectId.isValid(userId)
-        ? { $or: [{ _id: new ObjectId(userId) }, { id: userId }] }
-        : { $or: [{ id: userId }, { _id: userId }] };
+    if (!ObjectId.isValid(userId)) {
+        throw new ServiceError(400, "INVALID_USER_ID", "Invalid user ID");
+    }
+    return {
+        _id: new ObjectId(userId),
+    };
 }
 async function createNotificationSafe(db, payload) {
     try {
@@ -69,11 +72,12 @@ export class SellerApplicationService {
         };
         const result = await apps.insertOne(doc);
         // Keep user's sellerStatus in sync if they already have seller role
-        if (userDoc.role === "seller") {
-            await users.updateOne(userIdFilter(actor.id), {
-                $set: { sellerStatus: "pending", updatedAt: now },
-            });
-        }
+        await users.updateOne(userIdFilter(actor.id), {
+            $set: {
+                sellerStatus: "pending",
+                updatedAt: now,
+            },
+        });
         return { _id: result.insertedId, ...doc };
     }
     async getMyApplication(userId) {
