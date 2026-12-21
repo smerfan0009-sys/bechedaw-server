@@ -71,7 +71,7 @@ async function createIndexes() {
     ]);
 
     // 4. Seller Applications
-    await db.collection("seller_applications").createIndexes([
+    await db.collection("sellerApplications").createIndexes([
       {
         key: { userId: 1 },
         name: "idx_sa_userId",
