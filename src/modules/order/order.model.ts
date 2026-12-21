@@ -1,0 +1,42 @@
+import type { ObjectId } from "mongodb";
+
+export const ORDER_STATUSES = [
+  "pending",
+  "confirmed",
+  "shipped",
+  "delivered",
+  "cancelled",
+  "refunded",
+] as const;
+
+export const PAYMENT_STATUSES = [
+  "unpaid",
+  "paid",
+  "failed",
+  "refunded",
+] as const;
+
+export type OrderStatus = (typeof ORDER_STATUSES)[number];
+export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
+
+export interface ShippingAddress {
+  [key: string]: unknown;
+}
+
+export interface OrderDoc {
+  _id: ObjectId;
+  buyerId: ObjectId;
+  sellerId: ObjectId;
+  listingId: ObjectId;
+  amount: number;
+  status: OrderStatus;
+  paymentStatus: PaymentStatus;
+  shippingAddress: ShippingAddress;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface OrderActor {
+  id: string;
+  role: string;
+}

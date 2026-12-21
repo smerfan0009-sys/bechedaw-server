@@ -1,5 +1,21 @@
 import type { Request, Response, NextFunction } from "express";
-import { getUserProfile, updateUserProfile } from "./user.service.js";
+import {
+  getUserProfile,
+  updateUserProfile,
+  getMyWishlist,
+  addToWishlist,
+  removeFromWishlist,
+} from "./user.service.js";
+
+function getListingIdParam(value: string | string[]): string {
+  const listingId = Array.isArray(value) ? value[0] : value;
+
+  if (!listingId) {
+    throw new Error("Listing ID is required.");
+  }
+
+  return listingId;
+}
 
 export async function getMyProfile(req: Request, res: Response) {
   const profile = await getUserProfile(req.user!.id);
@@ -113,6 +129,63 @@ export async function updateMyProfile(
       success: true,
       message: "Profile updated successfully",
       data: { user },
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getMyWishlistController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    const wishlist = await getMyWishlist(req.user!.id);
+
+    return res.status(200).json({
+      success: true,
+      data: wishlist,
+      error: null,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function addToWishlistController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    const result = await addToWishlist(
+  req.user!.id,
+  getListingIdParam(req.params.listingId),
+);
+
+    return res.status(200).json({
+      success: true,
+      data: result,
+      error: null,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function removeFromWishlistController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    const result = await removeFromWishlist(req.user!.id, getListingIdParam(req.params.listingId));
+
+    return res.status(200).json({
+      success: true,
+      data: result,
+      error: null,
     });
   } catch (error) {
     next(error);
