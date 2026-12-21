@@ -5,8 +5,7 @@ import {
   handleUserMetrics,
 } from "./analytics.controller.js";
 import { requireAuth } from "../../middleware/require-auth.js";
-import { requireRole } from "../../middleware/require-role.js";
-import { requireApprovedSeller } from "../../middleware/require-role.js";
+import { requireApprovedSeller, requireRole } from "../../middleware/require-role.js";
 
 const router = Router();
 

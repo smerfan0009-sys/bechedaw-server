@@ -7,26 +7,30 @@ export async function sellerPipeline(userId: string) {
   const listings = db.collection("listings");
   const orders = db.collection("orders");
 
+  const userObjectId = ObjectId.isValid(userId) ? new ObjectId(userId) : null;
+  const ownerFilter = userObjectId ?? userId;
+
   // Get user info first
-  const user = await users.findOne({ $or: [{ _id: new ObjectId(userId) }, { id: userId }] });
+  const user = await users.findOne(
+    userObjectId ? { _id: userObjectId } : { id: userId },
+  );
   if (!user) {
     throw new Error(`User not found: ${userId}`);
   }
 
   const now = new Date();
-  const startOfMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
 
   // Total listings by status
   const [totalListings, activeListings, pendingListings, rejectedListings] = await Promise.all([
-    listings.countDocuments({ sellerId: userId }),
-    listings.countDocuments({ sellerId: userId, status: "approved" }),
-    listings.countDocuments({ sellerId: userId, status: "pending" }),
-    listings.countDocuments({ sellerId: userId, status: "rejected" }),
+    listings.countDocuments({ sellerId: ownerFilter }),
+    listings.countDocuments({ sellerId: ownerFilter, status: "approved" }),
+    listings.countDocuments({ sellerId: ownerFilter, status: "pending" }),
+    listings.countDocuments({ sellerId: ownerFilter, status: "rejected" }),
   ]);
 
   // Revenue from delivered orders
   const revenueResult = await orders.aggregate([
-    { $match: { sellerId: userId, status: "delivered" } },
+    { $match: { sellerId: ownerFilter, status: "delivered" } },
     { $group: { _id: null, total: { $sum: "$amount" } } },
   ]).toArray();
 
@@ -34,7 +38,7 @@ export async function sellerPipeline(userId: string) {
 
   // Recent orders
   const recentOrders = await orders
-    .find({ sellerId: userId })
+    .find({ sellerId: ownerFilter })
     .sort({ createdAt: -1 })
     .limit(5)
     .toArray();
@@ -45,18 +49,18 @@ export async function sellerPipeline(userId: string) {
 
   const [currentMonthOrders, previousMonthOrders] = await Promise.all([
     orders.countDocuments({
-      sellerId: userId,
+      sellerId: ownerFilter,
       createdAt: { $gte: startOfCurrentMonth },
     }),
     orders.countDocuments({
-      sellerId: userId,
+      sellerId: ownerFilter,
       createdAt: { $gte: startOfLastMonth, $lt: startOfCurrentMonth },
     }),
   ]);
 
   // Top categories by listing count
   const topCategories = await listings.aggregate([
-    { $match: { sellerId: userId, status: "approved" } },
+    { $match: { sellerId: ownerFilter, status: "approved" } },
     { $group: { _id: "$categoryId", count: { $sum: 1 } } },
     { $sort: { count: -1 } },
     { $limit: 5 },

@@ -1,10 +1,8 @@
-import { ObjectId } from "mongodb";
 import { connectDB } from "../../../config/db.js";
 
 export async function adminPipeline() {
   const db = await connectDB();
   const users = db.collection("user");
-  const categories = db.collection("categories");
   const listings = db.collection("listings");
   const orders = db.collection("orders");
 
@@ -68,10 +66,14 @@ export async function adminPipeline() {
     {
       $lookup: {
         from: "orders",
-        localField: "_id",
-        foreignField: "sellerId",
+        let: { userId: "$_id" },
         pipeline: [
-          { $match: { status: "delivered" } },
+          {
+            $match: {
+              $expr: { $eq: ["$sellerId", "$$userId"] },
+              status: "delivered",
+            },
+          },
           { $group: { _id: "$sellerId", orderCount: { $sum: 1 } } },
         ],
         as: "sellerOrders",

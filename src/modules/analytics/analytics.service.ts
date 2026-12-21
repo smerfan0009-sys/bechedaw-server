@@ -1,8 +1,6 @@
-import { ObjectId } from "mongodb";
-import { connectDB } from "../../config/db.js";
-import { adminPipeline } from "../analytics/pipelines/admin.pipeline.js";
-import { sellerPipeline } from "../analytics/pipelines/seller.pipeline.js";
-import { userPipeline } from "../analytics/pipelines/user.pipeline.js";
+import { adminPipeline } from "./pipelines/admin.pipeline.js";
+import { sellerPipeline } from "./pipelines/seller.pipeline.js";
+import { userPipeline } from "./pipelines/user.pipeline.js";
 
 export async function getAdminMetrics() {
   return adminPipeline();
