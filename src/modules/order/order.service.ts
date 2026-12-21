@@ -9,74 +9,49 @@ function parseObjectId(value: string, label: string): ObjectId {
   if (!ObjectId.isValid(value)) {
     throw new ServiceError(400, "INVALID_ID", `Invalid ${label}`);
   }
-
   return new ObjectId(value);
 }
 
 function requireSeller(actor: OrderActor) {
   if (actor.role !== "seller") {
-    throw new ServiceError(
-      403,
-      "SELLER_ONLY",
-      "Only sellers can perform this action",
-    );
+    throw new ServiceError(403, "SELLER_ONLY", "Only sellers can perform this action");
   }
 }
 
 function requireBuyer(actor: OrderActor) {
   if (actor.role !== "user" && actor.role !== "seller") {
-    throw new ServiceError(
-      403,
-      "BUYER_ONLY",
-      "This action is not available for your account",
-    );
+    throw new ServiceError(403, "BUYER_ONLY", "This action is not available for your account");
   }
 }
 
 export class OrderService {
   async getMyOrders(actor: OrderActor) {
     requireBuyer(actor);
-
     const buyerId = parseObjectId(actor.id, "user ID");
     const db = await connectDB();
     const repository = new OrderRepository(db);
-
     const orders = await repository.findBuyerOrders(buyerId);
-
-    return {
-      orders,
-      total: orders.length,
-    };
+    return { orders, total: orders.length };
   }
 
   async getSellerOrders(actor: OrderActor) {
     requireSeller(actor);
-
     const sellerId = parseObjectId(actor.id, "seller ID");
     const db = await connectDB();
     const repository = new OrderRepository(db);
-
     const orders = await repository.findSellerOrders(sellerId);
-
-    return {
-      orders,
-      total: orders.length,
-    };
+    return { orders, total: orders.length };
   }
 
   async getOrderDetails(actor: OrderActor, id: string) {
     const orderId = parseObjectId(id, "order ID");
     const userId = parseObjectId(actor.id, "user ID");
-
     const db = await connectDB();
     const repository = new OrderRepository(db);
-
     const order = await repository.findDetailsForOwner(orderId, userId);
-
     if (!order) {
       throw new ServiceError(404, "ORDER_NOT_FOUND", "Order not found");
     }
-
     return order;
   }
 
@@ -89,21 +64,28 @@ export class OrderService {
   ) {
     const orderId = parseObjectId(id, "order ID");
     const userId = parseObjectId(actor.id, "user ID");
-
     const db = await connectDB();
     const repository = new OrderRepository(db);
 
     const existingOrder = await repository.findByIdForOwner(orderId, userId);
-
     if (!existingOrder) {
       throw new ServiceError(404, "ORDER_NOT_FOUND", "Order not found");
     }
 
     if (existingOrder[ownerField].toString() !== userId.toString()) {
+      throw new ServiceError(403, "ORDER_FORBIDDEN", "You are not allowed to update this order");
+    }
+
+    // A buyer cannot cancel while a gateway session is pending or after money has been captured.
+    // Paid-order cancellation must go through a separately verified refund workflow.
+    if (
+      nextStatus === "cancelled" &&
+      (existingOrder.paymentStatus === "pending" || existingOrder.paymentStatus === "paid")
+    ) {
       throw new ServiceError(
-        403,
-        "ORDER_FORBIDDEN",
-        "You are not allowed to update this order",
+        409,
+        "ORDER_CANNOT_BE_CANCELLED",
+        "This order has an active or successful payment. Contact support for payment assistance.",
       );
     }
 
@@ -121,8 +103,10 @@ export class OrderService {
       userId,
       currentStatus,
       nextStatus,
+      nextStatus === "cancelled"
+        ? { paymentStatus: { $in: ["unpaid", "failed"] } }
+        : {},
     );
-
     if (!updatedOrder) {
       throw new ServiceError(
         409,
@@ -148,25 +132,38 @@ export class OrderService {
 
   async confirmOrder(actor: OrderActor, id: string) {
     requireSeller(actor);
+    const orderId = parseObjectId(id, "order ID");
+    const sellerId = parseObjectId(actor.id, "seller ID");
+    const db = await connectDB();
+    const repository = new OrderRepository(db);
+    const order = await repository.findByIdForOwner(orderId, sellerId);
 
+    if (!order || order.sellerId.toString() !== sellerId.toString()) {
+      throw new ServiceError(404, "ORDER_NOT_FOUND", "Order not found");
+    }
+    if (order.paymentStatus !== "paid") {
+      throw new ServiceError(
+        409,
+        "PAYMENT_REQUIRED",
+        "An order can only be confirmed after successful server-side payment verification",
+      );
+    }
+    if (order.status === "confirmed") return order;
     return this.changeStatus(actor, id, "sellerId", "pending", "confirmed");
   }
 
   async shipOrder(actor: OrderActor, id: string) {
     requireSeller(actor);
-
     return this.changeStatus(actor, id, "sellerId", "confirmed", "shipped");
   }
 
   async deliverOrder(actor: OrderActor, id: string) {
     requireBuyer(actor);
-
     return this.changeStatus(actor, id, "buyerId", "shipped", "delivered");
   }
 
   async cancelOrder(actor: OrderActor, id: string) {
     requireBuyer(actor);
-
     return this.changeStatus(actor, id, "buyerId", "pending", "cancelled");
   }
 }

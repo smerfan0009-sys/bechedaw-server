@@ -9,8 +9,10 @@ export const ORDER_STATUSES = [
   "refunded",
 ] as const;
 
+// `pending` means a gateway checkout session has been reserved for this order.
 export const PAYMENT_STATUSES = [
   "unpaid",
+  "pending",
   "paid",
   "failed",
   "refunded",

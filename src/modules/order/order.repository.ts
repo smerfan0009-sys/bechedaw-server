@@ -1,4 +1,4 @@
-import { ObjectId, type Db } from "mongodb";
+import { ObjectId, type Db, type Filter } from "mongodb";
 import type { OrderDoc, OrderStatus } from "./order.model.js";
 
 export class OrderRepository {
@@ -37,11 +37,7 @@ export class OrderRepository {
             from: "listings",
             let: { listingId: "$listingId" },
             pipeline: [
-              {
-                $match: {
-                  $expr: { $eq: ["$_id", "$$listingId"] },
-                },
-              },
+              { $match: { $expr: { $eq: ["$_id", "$$listingId"] } } },
               {
                 $project: {
                   title: 1,
@@ -59,65 +55,35 @@ export class OrderRepository {
           },
         },
         {
-          $unwind: {
-            path: "$listing",
-            preserveNullAndEmptyArrays: true,
-          },
+          $unwind: { path: "$listing", preserveNullAndEmptyArrays: true },
         },
         {
           $lookup: {
             from: "user",
             let: { sellerId: "$sellerId" },
             pipeline: [
-              {
-                $match: {
-                  $expr: { $eq: ["$_id", "$$sellerId"] },
-                },
-              },
-              {
-                $project: {
-                  name: 1,
-                  image: 1,
-                  businessName: 1,
-                  phone: 1,
-                },
-              },
+              { $match: { $expr: { $eq: ["$_id", "$$sellerId"] } } },
+              { $project: { name: 1, image: 1, businessName: 1, phone: 1 } },
             ],
             as: "seller",
           },
         },
         {
-          $unwind: {
-            path: "$seller",
-            preserveNullAndEmptyArrays: true,
-          },
+          $unwind: { path: "$seller", preserveNullAndEmptyArrays: true },
         },
         {
           $lookup: {
             from: "user",
             let: { buyerId: "$buyerId" },
             pipeline: [
-              {
-                $match: {
-                  $expr: { $eq: ["$_id", "$$buyerId"] },
-                },
-              },
-              {
-                $project: {
-                  name: 1,
-                  image: 1,
-                  phone: 1,
-                },
-              },
+              { $match: { $expr: { $eq: ["$_id", "$$buyerId"] } } },
+              { $project: { name: 1, image: 1, phone: 1 } },
             ],
             as: "buyer",
           },
         },
         {
-          $unwind: {
-            path: "$buyer",
-            preserveNullAndEmptyArrays: true,
-          },
+          $unwind: { path: "$buyer", preserveNullAndEmptyArrays: true },
         },
       ])
       .toArray();
@@ -131,12 +97,14 @@ export class OrderRepository {
     ownerId: ObjectId,
     currentStatus: OrderStatus,
     nextStatus: OrderStatus,
+    extraFilter: Filter<OrderDoc> = {},
   ) {
     return this.orders.findOneAndUpdate(
       {
         _id: orderId,
         [ownerField]: ownerId,
         status: currentStatus,
+        ...extraFilter,
       },
       {
         $set: {
@@ -144,9 +112,7 @@ export class OrderRepository {
           updatedAt: new Date(),
         },
       },
-      {
-        returnDocument: "after",
-      },
+      { returnDocument: "after" },
     );
   }
 }
