@@ -9,6 +9,9 @@ import { uploadRoutes } from "../modules/upload/upload.routes";
 import { userRouter } from "../modules/user/user.routes.js";
 import { reviewRouter } from "../modules/review/review.routes.js";
 import { orderRouter } from "../modules/order/order.routes.js";
+import categoryRouter from "../modules/category/category.routes.js";
+import listingRouter from "../modules/listing/listing.routes.js";
+import analyticsRouter from "../modules/analytics/analytics.routes.js";
 
 const router = Router();
 
@@ -21,16 +24,9 @@ router.use("/upload", uploadRoutes);
 router.use("/users", userRouter);
 router.use("/reviews", reviewRouter);
 router.use("/orders", orderRouter);
-
-router.post(
-  "/listings",
-  requireAuth,
-  requireRole("seller"),
-  requireApprovedSeller,
-  (req, res) => {
-    res.json({ success: true, message: "Listing route authorized" });
-  },
-);
+router.use("/categories", categoryRouter);
+router.use("/listings", listingRouter);
+router.use("/analytics", analyticsRouter);
 
 router.get("/admin/users", requireAuth, requireRole("admin"), (req, res) => {
   res.json({ success: true, data: [] });

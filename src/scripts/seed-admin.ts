@@ -2,8 +2,8 @@ import dotenv from "dotenv";
 dotenv.config({ path: ".env.local" });
 dotenv.config(); // fallback to .env
 
-import { connectDB, clientPromise } from "../config/db";
-import { auth } from "../lib/auth";
+import { connectDB, clientPromise } from "../config/db.js";
+import { getAuth } from "../lib/auth.js";
 
 async function seedAdmin() {
   const adminEmail = process.env.ADMIN_EMAIL || "admin@bechedaw.com";
@@ -28,7 +28,7 @@ async function seedAdmin() {
               isBanned: false,
               updatedAt: new Date(),
             },
-          }
+          },
         );
         console.log(`Updated existing user (${adminEmail}) to admin role.`);
       } else {
@@ -38,6 +38,7 @@ async function seedAdmin() {
     }
 
     // ২. BetterAuth API দিয়ে ইউজার তৈরি করুন (যাতে password hash ও account রেকর্ড ঠিক থাকে)
+    const auth = await getAuth();
     const res = await auth.api.signUpEmail({
       body: {
         email: adminEmail,
@@ -60,7 +61,7 @@ async function seedAdmin() {
           isBanned: false,
           updatedAt: new Date(),
         },
-      }
+      },
     );
 
     console.log("Admin user seeded successfully!");

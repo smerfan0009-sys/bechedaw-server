@@ -3,7 +3,7 @@ import { fromNodeHeaders } from "better-auth/node";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { ObjectId } from "mongodb";
 
-import { auth } from "../lib/auth.js";
+import { getAuth } from "../lib/auth.js";
 import { connectDB } from "../config/db.js";
 import type {
   AuthContextUser,
@@ -97,6 +97,7 @@ export async function requireAuth(
 ) {
   try {
     // 1. Primary authentication: Better Auth session
+    const auth = await getAuth();
     const sessionData = await auth.api.getSession({
       headers: fromNodeHeaders(req.headers),
     });
