@@ -1,3 +1,4 @@
+import { parseOrderPage } from "./order.pagination.js";
 import type { NextFunction, Request, Response } from "express";
 
 import { sendSuccess } from "../../lib/api-response.js";
@@ -22,7 +23,7 @@ export async function getMyOrders(
     const result = await orderService.getMyOrders({
       id: req.user!.id,
       role: req.user!.role,
-    });
+    }, parseOrderPage(req.query));
 
     return sendSuccess(res, result);
   } catch (error) {
@@ -39,7 +40,7 @@ export async function getSellerOrders(
     const result = await orderService.getSellerOrders({
       id: req.user!.id,
       role: req.user!.role,
-    });
+    }, parseOrderPage(req.query));
 
     return sendSuccess(res, result);
   } catch (error) {

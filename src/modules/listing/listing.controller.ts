@@ -24,12 +24,33 @@ export async function handleCreateListing(
   next: NextFunction,
 ) {
   try {
-    // Seller only, and must be approved
+    // Seller only, and must be approved (not suspended)
     if (!req.user || req.user.role !== "seller") {
       return sendError(res, 403, "FORBIDDEN", "Seller access required");
     }
     if (req.user.sellerStatus !== "approved") {
-      return sendError(res, 403, "FORBIDDEN", "Seller account not approved");
+      if (req.user.sellerStatus === "suspended") {
+        return sendError(
+          res,
+          403,
+          "SELLER_SUSPENDED",
+          "Seller account is suspended",
+        );
+      }
+      if (req.user.sellerStatus === "rejected") {
+        return sendError(
+          res,
+          403,
+          "SELLER_REJECTED",
+          "Seller account has been rejected",
+        );
+      }
+      return sendError(
+        res,
+        403,
+        "SELLER_NOT_APPROVED",
+        "Seller account is not approved",
+      );
     }
 
     const {
@@ -76,6 +97,9 @@ export async function handleListListings(
       sortBy,
       page,
       limit,
+      title,
+      description,
+      location,
     } = req.query as {
       category?: string;
       minPrice?: number;
@@ -84,6 +108,9 @@ export async function handleListListings(
       sortBy?: "price_asc" | "price_desc" | "created_at_desc";
       page?: string;
       limit?: string;
+      title?: string;
+      description?: string;
+      location?: string;
     };
 
     const filters = {
@@ -92,12 +119,70 @@ export async function handleListListings(
       maxPrice,
       condition,
       sortBy,
+      title,
+      description,
+      location,
       page: page ? parseInt(page, 10) : undefined,
       limit: limit ? parseInt(limit, 10) : undefined,
     };
 
     const result = await getListings(filters);
 
+    return sendSuccess(res, result);
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function handleListMyListings(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    if (!req.user)
+      return sendError(res, 401, "UNAUTHENTICATED", "Sign in required");
+
+    // Seller may view their own listings only if approved (not suspended)
+    if (req.user.role === "seller" && req.user.sellerStatus !== "approved") {
+      if (req.user.sellerStatus === "suspended") {
+        return sendError(
+          res,
+          403,
+          "SELLER_SUSPENDED",
+          "Seller account is suspended",
+        );
+      }
+      if (req.user.sellerStatus === "rejected") {
+        return sendError(
+          res,
+          403,
+          "SELLER_REJECTED",
+          "Seller account has been rejected",
+        );
+      }
+      return sendError(
+        res,
+        403,
+        "SELLER_NOT_APPROVED",
+        "Seller account is not approved",
+      );
+    }
+
+    const { status, sortBy, page, limit } = req.query;
+    const statuses = ["approved", "pending", "rejected"];
+    const sorts = ["price_asc", "price_desc", "created_at_desc"] as const;
+    const sort = sorts.find((value) => value === sortBy);
+    const result = await getListings({
+      sellerId: req.user.id,
+      status:
+        typeof status === "string" && statuses.includes(status)
+          ? status
+          : undefined,
+      sortBy: sort,
+      page: typeof page === "string" ? Number.parseInt(page, 10) || 1 : 1,
+      limit: typeof limit === "string" ? Number.parseInt(limit, 10) || 20 : 20,
+    });
     return sendSuccess(res, result);
   } catch (error) {
     next(error);
@@ -133,6 +218,34 @@ export async function handleUpdateListing(
     }
 
     const isAdmin = req.user.role === "admin";
+
+    // Admins can update any listing regardless of seller status
+    // Sellers can only update if their account is approved (not suspended)
+    if (!isAdmin && req.user.sellerStatus !== "approved") {
+      if (req.user.sellerStatus === "suspended") {
+        return sendError(
+          res,
+          403,
+          "SELLER_SUSPENDED",
+          "Seller account is suspended",
+        );
+      }
+      if (req.user.sellerStatus === "rejected") {
+        return sendError(
+          res,
+          403,
+          "SELLER_REJECTED",
+          "Seller account has been rejected",
+        );
+      }
+      return sendError(
+        res,
+        403,
+        "SELLER_NOT_APPROVED",
+        "Seller account is not approved",
+      );
+    }
+
     const listing = await updateListing(
       listingId,
       req.body as any,
@@ -159,7 +272,39 @@ export async function handleDeleteListing(
     }
 
     const isAdmin = req.user.role === "admin";
-    const result = await softDeleteListing(listingId, req.user.id, req.user.role);
+
+    // Admins can delete any listing
+    // Sellers can only delete if their account is approved (not suspended)
+    if (!isAdmin && req.user.sellerStatus !== "approved") {
+      if (req.user.sellerStatus === "suspended") {
+        return sendError(
+          res,
+          403,
+          "SELLER_SUSPENDED",
+          "Seller account is suspended",
+        );
+      }
+      if (req.user.sellerStatus === "rejected") {
+        return sendError(
+          res,
+          403,
+          "SELLER_REJECTED",
+          "Seller account has been rejected",
+        );
+      }
+      return sendError(
+        res,
+        403,
+        "SELLER_NOT_APPROVED",
+        "Seller account is not approved",
+      );
+    }
+
+    const result = await softDeleteListing(
+      listingId,
+      req.user.id,
+      req.user.role,
+    );
 
     return sendSuccess(res, result);
   } catch (error) {
@@ -182,6 +327,99 @@ export async function handleToggleFeatured(
     const listing = await updateListing(
       listingId,
       { isFeatured: !req.body?.isFeatured },
+      req.user.id,
+      req.user.role,
+    );
+
+    return sendSuccess(res, listing);
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function handleAdminListListings(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    if (!req.user || req.user.role !== "admin") {
+      return sendError(res, 403, "FORBIDDEN", "Admin access required");
+    }
+
+    const allowedStatuses = ["pending", "approved", "rejected"];
+    const status =
+      typeof req.query.status === "string" &&
+      allowedStatuses.includes(req.query.status)
+        ? req.query.status
+        : undefined;
+
+    const result = await getListings({
+      adminView: true,
+      status,
+      title:
+        typeof req.query.search === "string" ? req.query.search : undefined,
+      page:
+        typeof req.query.page === "string"
+          ? Number.parseInt(req.query.page, 10) || 1
+          : 1,
+      limit:
+        typeof req.query.limit === "string"
+          ? Number.parseInt(req.query.limit, 10) || 20
+          : 20,
+    });
+
+    return sendSuccess(res, result);
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function handleModerateListing(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    if (!req.user || req.user.role !== "admin") {
+      return sendError(res, 403, "FORBIDDEN", "Admin access required");
+    }
+
+    const { listingId } = req.params as { listingId: string };
+    const { status, rejectionReason } = req.body as {
+      status?: string;
+      rejectionReason?: string;
+    };
+
+    if (status !== "approved" && status !== "rejected") {
+      return sendError(
+        res,
+        400,
+        "INVALID_LISTING_STATUS",
+        "Status must be approved or rejected",
+      );
+    }
+
+    if (
+      status === "rejected" &&
+      (!rejectionReason || !rejectionReason.trim())
+    ) {
+      return sendError(
+        res,
+        400,
+        "REJECTION_REASON_REQUIRED",
+        "A rejection reason is required",
+      );
+    }
+
+    const listing = await updateListing(
+      listingId,
+      {
+        status,
+        ...(status === "rejected"
+          ? { rejectionReason: rejectionReason!.trim() }
+          : { rejectionReason: null }),
+      },
       req.user.id,
       req.user.role,
     );

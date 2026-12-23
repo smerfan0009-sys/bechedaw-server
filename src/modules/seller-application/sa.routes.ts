@@ -40,9 +40,14 @@ function validateRequest(schema: ZodSchema) {
       query?: Request["query"];
       params?: Request["params"];
     };
-    if (data.body !== undefined) req.body = data.body;
-    if (data.query !== undefined) req.query = data.query;
-    if (data.params !== undefined) req.params = data.params;
+
+    if (data.body !== undefined) {
+      req.body = data.body;
+    }
+
+    if (data.params !== undefined) {
+      req.params = data.params;
+    }
 
     return next();
   };

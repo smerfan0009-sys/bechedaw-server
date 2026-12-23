@@ -14,18 +14,26 @@ import {
   handleSuccessCallback,
   initiatePayment,
 } from "./payment.controller.js";
+import { paymentInitRateLimiter } from "../../middleware/rate-limit.js";
 
 const router = Router();
 
 // SSLCommerz public callbacks — must remain publicly accessible
 // so the gateway can call them without a user session
+// These are NOT rate-limited so gateway notifications always get through
 router.post("/success", handleSuccessCallback);
 router.post("/fail", handleFailureCallback);
 router.post("/cancel", handleFailureCallback);
 router.post("/ipn", handleIpnCallback);
 
 // Protected routes — require authentication
-router.post("/initiate", requireAuth, initiatePayment);
+// Payment initiation is rate-limited: 10 requests per 15 minutes
+router.post(
+  "/initiate",
+  paymentInitRateLimiter,
+  requireAuth,
+  initiatePayment,
+);
 router.get("/me", requireAuth, getMyPayments);
 router.get(
   "/seller",

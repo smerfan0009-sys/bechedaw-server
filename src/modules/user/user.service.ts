@@ -8,11 +8,25 @@ interface WishlistUserDocument {
   wishlist?: ObjectId[];
   updatedAt?: Date;
 }
+
 export interface UpdateProfileInput {
-  name: string;
-  phone: string;
-  address: string;
-  image: string;
+  name?: string;
+  phone?: string;
+  address?: string;
+  image?: string;
+}
+
+// Admin-controlled update inputs — these allow role/sellerStatus/isBanned changes
+export interface BanUserInput {
+  isBanned: boolean;
+}
+
+export interface SuspendSellerInput {
+  sellerStatus: "suspended";
+}
+
+export interface UnsuspendSellerInput {
+  sellerStatus: "approved";
 }
 
 function getUserFilter(userId: string) {
@@ -53,6 +67,8 @@ export async function updateUserProfile(
   const db = await connectDB();
   const users = db.collection("user");
 
+  // Only allow name, phone, address, image updates for regular users
+  // Admin-controlled updates (ban/suspend/unsuspend) use dedicated functions
   const result = await users.updateOne(getUserFilter(userId), {
     $set: {
       name: input.name,
@@ -68,6 +84,89 @@ export async function updateUserProfile(
   }
 
   return getUserProfile(userId);
+}
+
+export async function banUser(adminId: string, userId: string) {
+  if (adminId === userId) {
+    throw new ServiceError(403, "ADMIN_CANNOT_BAN_SELF", "Admins cannot ban themselves");
+  }
+  const db = await connectDB();
+  const users = db.collection("user");
+  const result = await users.updateOne(
+    { _id: new ObjectId(userId) },
+    { $set: { isBanned: true } },
+  );
+  if (result.matchedCount === 0) {
+    throw new ServiceError(404, "USER_NOT_FOUND", "User not found");
+  }
+  return getUserProfile(userId);
+}
+
+export async function unbanUser(adminId: string, userId: string) {
+  if (adminId === userId) {
+    throw new ServiceError(403, "ADMIN_CANNOT_UNBAN_SELF", "Admins cannot unban themselves");
+  }
+  const db = await connectDB();
+  const users = db.collection("user");
+  const result = await users.updateOne(
+    { _id: new ObjectId(userId) },
+    { $set: { isBanned: false } },
+  );
+  if (result.matchedCount === 0) {
+    throw new ServiceError(404, "USER_NOT_FOUND", "User not found");
+  }
+  return getUserProfile(userId);
+}
+
+export async function suspendSeller(adminId: string, userId: string) {
+  if (adminId === userId) {
+    throw new ServiceError(403, "ADMIN_CANNOT_SUSPEND_SELF", "Admins cannot suspend themselves");
+  }
+  const db = await connectDB();
+  const users = db.collection("user");
+  const result = await users.updateOne(
+    { _id: new ObjectId(userId) },
+    { $set: { sellerStatus: "suspended" } },
+  );
+  if (result.matchedCount === 0) {
+    throw new ServiceError(404, "USER_NOT_FOUND", "User not found");
+  }
+  return getUserProfile(userId);
+}
+
+export async function unsuspendSeller(adminId: string, userId: string) {
+  if (adminId === userId) {
+    throw new ServiceError(403, "ADMIN_CANNOT_UNSUSPEND_SELF", "Admins cannot unsuspend themselves");
+  }
+  const db = await connectDB();
+  const users = db.collection("user");
+  // Only restore to approved if the user had an approved seller application;
+  // otherwise downgrade to regular user role.
+  // First check if they had an approved application.
+  const apps = db.collection("sellerApplications");
+  const hadApprovedApp = await apps.findOne({ userId, status: "approved" });
+  
+  if (hadApprovedApp) {
+    // Restore to approved seller
+    const result = await users.updateOne(
+      { _id: new ObjectId(userId) },
+      { $set: { sellerStatus: "approved" } },
+    );
+    if (result.matchedCount === 0) {
+      throw new ServiceError(404, "USER_NOT_FOUND", "User not found");
+    }
+    return getUserProfile(userId);
+  } else {
+    // Downgrade to regular user role
+    const result = await users.updateOne(
+      { _id: new ObjectId(userId) },
+      { $set: { role: "user", sellerStatus: "rejected" } },
+    );
+    if (result.matchedCount === 0) {
+      throw new ServiceError(404, "USER_NOT_FOUND", "User not found");
+    }
+    return getUserProfile(userId);
+  }
 }
 
 export async function getMyWishlist(userId: string) {

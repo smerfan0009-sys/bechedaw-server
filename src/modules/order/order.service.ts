@@ -1,3 +1,4 @@
+import type { OrderPage } from "./order.pagination.js";
 import { ObjectId } from "mongodb";
 import { connectDB } from "../../config/db.js";
 import { ServiceError } from "../../lib/http-error.js";
@@ -25,26 +26,40 @@ function requireBuyer(actor: OrderActor) {
 }
 
 export class OrderService {
-  async getMyOrders(actor: OrderActor) {
+  async getMyOrders(actor: OrderActor, page?: OrderPage) {
     requireBuyer(actor);
     const buyerId = parseObjectId(actor.id, "user ID");
     const db = await connectDB();
     const repository = new OrderRepository(db);
+    if (page) return repository.findPage("buyerId", buyerId, page.page, page.limit, page.status);
     const orders = await repository.findBuyerOrders(buyerId);
     return { orders, total: orders.length };
   }
 
-  async getSellerOrders(actor: OrderActor) {
+  async getSellerOrders(actor: OrderActor, page?: OrderPage) {
     requireSeller(actor);
     const sellerId = parseObjectId(actor.id, "seller ID");
     const db = await connectDB();
     const repository = new OrderRepository(db);
+    if (page) return repository.findPage("sellerId", sellerId, page.page, page.limit, page.status);
     const orders = await repository.findSellerOrders(sellerId);
     return { orders, total: orders.length };
   }
 
   async getOrderDetails(actor: OrderActor, id: string) {
     const orderId = parseObjectId(id, "order ID");
+
+    // Admins can access any order
+    if (actor.role === "admin") {
+      const db = await connectDB();
+      const repository = new OrderRepository(db);
+      const order = await repository.findById(orderId);
+      if (!order) {
+        throw new ServiceError(404, "ORDER_NOT_FOUND", "Order not found");
+      }
+      return order;
+    }
+
     const userId = parseObjectId(actor.id, "user ID");
     const db = await connectDB();
     const repository = new OrderRepository(db);

@@ -58,12 +58,17 @@ export async function createListing(
 }
 
 export async function getListings(filters: {
+  sellerId?: string;
   categorySlug?: string;
   minPrice?: number;
   maxPrice?: number;
   condition?: "new" | "used" | "refurbished";
   status?: string;
+  adminView?: boolean;
   sortBy?: "price_asc" | "price_desc" | "created_at_desc";
+  title?: string;
+  description?: string;
+  location?: string;
   page?: number;
   limit?: number;
 }) {
@@ -71,9 +76,17 @@ export async function getListings(filters: {
   const listings = db.collection<ListingDoc>("listings");
 
   const filter: Record<string, unknown> = {
-    status: "approved", // Only show approved listings by default
     isActive: { $ne: false },
   };
+
+  if (!filters.adminView) {
+    filter.status = "approved";
+  }
+
+  if (filters.sellerId) {
+    filter.sellerId = parseObjectId(filters.sellerId, "seller ID");
+    delete filter.status;
+  }
 
   if (filters.categorySlug) {
     // Look up category by slug
@@ -98,6 +111,22 @@ export async function getListings(filters: {
     filter.status = filters.status;
   }
 
+  if (filters.title) {
+    filter.title = {
+      $regex: new RegExp(filters.title as string, "i"),
+    };
+  }
+  if (filters.description) {
+    filter.description = {
+      $regex: new RegExp(filters.description as string, "i"),
+    };
+  }
+  if (filters.location) {
+    filter.location = {
+      $regex: new RegExp(filters.location as string, "i"),
+    };
+  }
+
   // Sort
   const sort: Record<string, 1 | -1> = {};
   if (filters.sortBy === "price_asc") {
@@ -113,12 +142,7 @@ export async function getListings(filters: {
   const skip = (page - 1) * limit;
 
   const [items, total] = await Promise.all([
-    listings
-      .find(filter)
-      .sort(sort)
-      .skip(skip)
-      .limit(limit)
-      .toArray(),
+    listings.find(filter).sort(sort).skip(skip).limit(limit).toArray(),
     listings.countDocuments(filter),
   ]);
 

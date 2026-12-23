@@ -16,6 +16,19 @@ export class OrderRepository {
     return this.orders.find({ sellerId }).sort({ createdAt: -1 }).toArray();
   }
 
+  async findPage(owner: "buyerId" | "sellerId", id: ObjectId, page: number, limit: number, status?: OrderStatus) {
+    const filter: Filter<OrderDoc> = { [owner]: id, ...(status ? { status } : {}) };
+    const [orders, total] = await Promise.all([
+      this.orders.find(filter).sort({ createdAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit).toArray(),
+      this.orders.countDocuments(filter),
+    ]);
+    return { orders, total, page, limit };
+  }
+
+  async findById(orderId: ObjectId) {
+    return this.orders.findOne({ _id: orderId });
+  }
+
   async findByIdForOwner(orderId: ObjectId, userId: ObjectId) {
     return this.orders.findOne({
       _id: orderId,

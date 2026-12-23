@@ -36,6 +36,10 @@ export interface OrderDoc {
   shippingAddress: ShippingAddress;
   createdAt: Date;
   updatedAt: Date;
+  /** Refund tracking fields - set when refund is initiated, cleared when provider confirms */
+  refundId?: string;
+  refundRequestedAt?: Date;
+  refundCompletedAt?: Date;
 }
 
 export interface OrderActor {

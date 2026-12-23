@@ -3,6 +3,7 @@ import { toNodeHandler } from "better-auth/node";
 import { getAuth } from "./lib/auth.js";
 import { corsMiddleware } from "./config/cors.js";
 import routes from "./routes/index.js";
+import { generalApiRateLimiter } from "./middleware/rate-limit.js";
 import { notFoundHandler, errorHandler } from "./middleware/error-handler.js";
 
 const app = express();
@@ -25,7 +26,17 @@ app.all("/api/auth/*splat", async (req, res, next) => {
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
-// 4. Health check
+// 4. Rate limiting — general baseline: 120 requests per minute for all /api/* routes
+// Specific endpoint rate limiters are applied in individual route files
+// (payment.routes.ts, ai.routes.ts, listing.routes.ts) and will stack with this
+// general limiter. Since the specific limiters are stricter, they serve as the
+// effective limit for those endpoints (e.g., 10/15min for payment init, 20/min for AI).
+// SSLCommerz callbacks (success/fail/cancel/ipn) are NOT rate-limited so gateway
+// notifications always get through; they are defined in payment.routes.ts and mounted
+// via app.use("/api", routes) without an intervening rate limiter.
+app.use("/api", generalApiRateLimiter);
+
+// 5. Health check
 app.get("/", (_req, res) => {
   res.status(200).json({
     success: true,
@@ -33,19 +44,19 @@ app.get("/", (_req, res) => {
   });
 });
 
-// 5. API route diagnostics
+// 6. API route diagnostics
 app.use("/api", (req, _res, next) => {
   console.log(`[API REQUEST] ${req.method} ${req.originalUrl}`);
   next();
 });
 
-// 6. API routes
+// 7. API routes
 app.use("/api", routes);
 
-// 7. 404 handler
+// 8. 404 handler
 app.use(notFoundHandler);
 
-// 8. Global error handler
+// 9. Global error handler
 app.use(errorHandler);
 
 export default app;
