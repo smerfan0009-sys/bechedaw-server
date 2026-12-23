@@ -196,7 +196,7 @@ router.get(
   },
 );
 
-router.post(
+router.patch(
   "/admin/users/:id/ban",
   requireAuth,
   requireAdmin,
@@ -219,7 +219,7 @@ router.post(
   },
 );
 
-router.post(
+router.patch(
   "/admin/users/:id/unban",
   requireAuth,
   requireAdmin,
