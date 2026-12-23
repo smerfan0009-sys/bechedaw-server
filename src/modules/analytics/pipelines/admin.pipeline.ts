@@ -1,107 +1,178 @@
 import { connectDB } from "../../../config/db.js";
 
+const TIMEZONE = "Asia/Dhaka";
+const DHAKA_OFFSET = 6 * 60 * 60 * 1000;
+
+// Last 12 months (including the current one) in Bangladesh time
+function lastTwelveMonths() {
+  const local = new Date(Date.now() + DHAKA_OFFSET);
+  const year = local.getUTCFullYear();
+  const month = local.getUTCMonth();
+  const months = Array.from({ length: 12 }, (_, i) =>
+    new Date(Date.UTC(year, month - 11 + i, 1)).toISOString().slice(0, 7),
+  );
+  const start = new Date(Date.UTC(year, month - 11, 1) - DHAKA_OFFSET);
+  return { months, start };
+}
+
+// Works whether createdAt is stored as a Date or an ISO string
+function monthlyCount(start: Date) {
+  return [
+    {
+      $addFields: {
+        date: {
+          $convert: {
+            input: "$createdAt",
+            to: "date",
+            onError: null,
+            onNull: null,
+          },
+        },
+      },
+    },
+    { $match: { date: { $gte: start } } },
+    {
+      $group: {
+        _id: {
+          $dateToString: { format: "%Y-%m", date: "$date", timezone: TIMEZONE },
+        },
+        count: { $sum: 1 },
+      },
+    },
+    { $sort: { _id: 1 } },
+  ];
+}
+
 export async function adminPipeline() {
   const db = await connectDB();
   const users = db.collection("user");
   const listings = db.collection("listings");
   const orders = db.collection("orders");
+  const { months, start } = lastTwelveMonths();
 
-  const now = new Date();
-  const startOfYear = new Date(now.getFullYear(), 0, 1);
-  const startOfLastYear = new Date(now.getFullYear() - 1, 0, 1);
-
-  // Total counts
-  const [totalUsers, totalSellers, totalListings, totalOrders] = await Promise.all([
-    users.countDocuments({}),
-    users.countDocuments({ role: "seller" }),
-    listings.countDocuments({ status: "approved" }),
-    orders.countDocuments({}),
-  ]);
-
-  // Revenue from completed orders
-  const totalRevenue = await orders.aggregate([
-    { $match: { status: "delivered" } },
-    { $group: { _id: null, total: { $sum: "$amount" } } },
-  ]).toArray();
-
-  const revenue = totalRevenue.length > 0 ? totalRevenue[0].total : 0;
-
-  // Growth comparisons
-  const [usersThisYear, usersLastYear] = await Promise.all([
-    users.countDocuments({ createdAt: { $gte: startOfYear } }),
-    users.countDocuments({ createdAt: { $gte: startOfLastYear, $lt: startOfYear } }),
-  ]);
-
-  const [ordersThisYear, ordersLastYear] = await Promise.all([
-    orders.countDocuments({ createdAt: { $gte: startOfYear } }),
-    orders.countDocuments({ createdAt: { $gte: startOfLastYear, $lt: startOfYear } }),
-  ]);
-
-  // Top categories by listing count
-  const topCategories = await listings.aggregate([
-    { $match: { status: "approved" } },
-    { $group: { _id: "$categoryId", count: { $sum: 1 } } },
-    { $sort: { count: -1 } },
-    { $limit: 5 },
-    {
-      $lookup: {
-        from: "categories",
-        localField: "_id",
-        foreignField: "_id",
-        as: "category",
-      },
-    },
-    { $unwind: "$category" },
-    {
-      $project: {
-        name: "$category.name",
-        listingCount: "$count",
-      },
-    },
-  ]).toArray();
-
-  // Active sellers (those with approved status and recent activity)
-  const activeSellers = await users.aggregate([
-    { $match: { role: "seller", sellerStatus: "approved" } },
-    {
-      $lookup: {
-        from: "orders",
-        let: { userId: "$_id" },
-        pipeline: [
-          {
-            $match: {
-              $expr: { $eq: ["$sellerId", "$$userId"] },
-              status: "delivered",
+  const [
+    userTotal,
+    sellerGroups,
+    listingGroups,
+    orderTotals,
+    listingMonths,
+    orderMonths,
+    topCategories,
+    activeSellers,
+  ] = await Promise.all([
+    users.aggregate([{ $count: "count" }]).toArray(),
+    users
+      .aggregate([
+        {
+          $match: {
+            role: "seller",
+            sellerStatus: { $in: ["pending", "approved"] },
+          },
+        },
+        { $group: { _id: "$sellerStatus", count: { $sum: 1 } } },
+      ])
+      .toArray(),
+    listings
+      .aggregate([{ $group: { _id: "$status", count: { $sum: 1 } } }])
+      .toArray(),
+    orders
+      .aggregate([
+        {
+          $group: {
+            _id: null,
+            count: { $sum: 1 },
+            revenue: {
+              $sum: {
+                $cond: [{ $eq: ["$paymentStatus", "paid"] }, "$amount", 0],
+              },
             },
           },
-          { $group: { _id: "$sellerId", orderCount: { $sum: 1 } } },
-        ],
-        as: "sellerOrders",
-      },
-    },
-    {
-      $project: {
-        name: 1,
-        email: 1,
-        orderCount: {
-          $size: "$sellerOrders",
         },
-      },
-    },
-    { $sort: { orderCount: -1 } },
-    { $limit: 10 },
-  ]).toArray();
+      ])
+      .toArray(),
+    listings.aggregate(monthlyCount(start)).toArray(),
+    orders.aggregate(monthlyCount(start)).toArray(),
+    listings
+      .aggregate([
+        { $match: { status: { $in: ["approved", "active"] } } },
+        { $group: { _id: "$categoryId", count: { $sum: 1 } } },
+        { $sort: { count: -1 } },
+        { $limit: 5 },
+        {
+          $lookup: {
+            from: "categories",
+            let: { categoryId: { $toString: "$_id" } },
+            pipeline: [
+              {
+                $match: {
+                  $expr: { $eq: [{ $toString: "$_id" }, "$$categoryId"] },
+                },
+              },
+            ],
+            as: "category",
+          },
+        },
+        { $unwind: "$category" },
+        { $project: { name: "$category.name", listingCount: "$count" } },
+      ])
+      .toArray(),
+    users
+      .aggregate([
+        { $match: { role: "seller", sellerStatus: "approved" } },
+        {
+          $lookup: {
+            from: "orders",
+            let: { userId: { $toString: "$_id" } },
+            pipeline: [
+              {
+                $match: {
+                  status: "delivered",
+                  $expr: { $eq: [{ $toString: "$sellerId" }, "$$userId"] },
+                },
+              },
+            ],
+            as: "sellerOrders",
+          },
+        },
+        { $project: { name: 1, orderCount: { $size: "$sellerOrders" } } },
+        { $sort: { orderCount: -1 } },
+        { $limit: 10 },
+      ])
+      .toArray(),
+  ]);
+
+  const countOf = (
+    groups: { _id?: unknown; count?: number }[],
+    ...keys: string[]
+  ) =>
+    groups
+      .filter((g) => keys.includes(String(g._id)))
+      .reduce((sum, g) => sum + (g.count ?? 0), 0);
+
+  const sellers = {
+    pending: countOf(sellerGroups, "pending"),
+    approved: countOf(sellerGroups, "approved"),
+  };
+  const listingStatus = {
+    active: countOf(listingGroups, "approved", "active"),
+    pending: countOf(listingGroups, "pending"),
+    sold: countOf(listingGroups, "sold"),
+  };
 
   return {
-    totalUsers,
-    totalSellers,
-    totalListings,
-    totalOrders,
-    revenue,
-    usersThisYear,
-    usersLastYear,
-    ordersThisYear,
-    ordersLastYear,
+    totalUsers: userTotal[0]?.count ?? 0,
+    totalSellers: sellers.pending + sellers.approved,
+    totalListings:
+      listingStatus.active + listingStatus.pending + listingStatus.sold,
+    totalOrders: orderTotals[0]?.count ?? 0,
+    revenue: orderTotals[0]?.revenue ?? 0,
+    sellers,
+    listings: listingStatus,
+    monthlyTrends: months.map((month) => ({
+      month,
+      listings: countOf(listingMonths, month),
+      orders: countOf(orderMonths, month),
+    })),
     topCategories,
     activeSellers,
   };
