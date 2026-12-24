@@ -59,7 +59,7 @@ export async function createListing(
 
 export async function getListings(filters: {
   sellerId?: string;
-  categorySlug?: string;
+  categoryId?: string; // string ObjectId as string
   minPrice?: number;
   maxPrice?: number;
   condition?: "new" | "used" | "refurbished";
@@ -88,13 +88,10 @@ export async function getListings(filters: {
     delete filter.status;
   }
 
-  if (filters.categorySlug) {
-    // Look up category by slug
-    const category = await db
-      .collection<{ slug: string; _id: ObjectId }>("categories")
-      .findOne({ slug: filters.categorySlug });
-    if (category) {
-      filter.categoryId = new ObjectId(category._id);
+  if (filters.categoryId) {
+    // categoryId is a string ObjectId from frontend
+    if (ObjectId.isValid(filters.categoryId)) {
+      filter.categoryId = new ObjectId(filters.categoryId);
     }
   }
 
@@ -134,7 +131,7 @@ export async function getListings(filters: {
   } else if (filters.sortBy === "price_desc") {
     sort.price = -1;
   } else {
-    sort.createdAt = -1; // default newest first
+    sort.createdAt = -1; // default newest first (covers "newest" and undefined/"popular")
   }
 
   const page = Math.max(1, filters.page || 1);

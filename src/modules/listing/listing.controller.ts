@@ -7,6 +7,9 @@ import {
   updateListing,
   softDeleteListing,
 } from "./listing.service.js";
+import type { ListingDoc } from "./listing.model.js";
+import { ObjectId } from "mongodb";
+import { connectDB } from "../../config/db.js";
 import { requireAuth } from "../../middleware/require-auth.js";
 import { requireRole } from "../../middleware/require-role.js";
 
@@ -90,41 +93,60 @@ export async function handleListListings(
 ) {
   try {
     const {
-      category,
+      categoryId,
       minPrice,
       maxPrice,
       condition,
-      sortBy,
+      sort,
       page,
       limit,
+      query,
       title,
       description,
       location,
     } = req.query as {
-      category?: string;
-      minPrice?: number;
-      maxPrice?: number;
+      categoryId?: string;
+      minPrice?: string;
+      maxPrice?: string;
       condition?: "new" | "used" | "refurbished";
-      sortBy?: "price_asc" | "price_desc" | "created_at_desc";
+      sort?: "newest" | "popular" | "price_asc" | "price_desc";
       page?: string;
       limit?: string;
+      query?: string;
       title?: string;
       description?: string;
       location?: string;
     };
 
-    const filters = {
-      categoryId: category,
-      minPrice,
-      maxPrice,
-      condition,
+    // Convert minPrice/maxPrice to numbers (handle string from URL query)
+    const minNum = minPrice !== undefined ? Number(minPrice) : undefined;
+    const maxNum = maxPrice !== undefined ? Number(maxPrice) : undefined;
+
+    // Map frontend "sort" to backend sortBy
+    let sortBy: "price_asc" | "price_desc" | "created_at_desc" | undefined;
+    if (sort === "price_asc") sortBy = "price_asc";
+    else if (sort === "price_desc") sortBy = "price_desc";
+    else if (sort === "newest") sortBy = "created_at_desc";
+    // "popular" falls through to undefined → default in service (created_at_desc)
+
+    // Build filters object for the service
+    const filters: any = {
+      categoryId: categoryId || undefined,
+      minPrice: minNum,
+      maxPrice: maxNum,
+      condition: condition || undefined,
       sortBy,
-      title,
-      description,
-      location,
+      title: query || title,
+      description: description,
+      location: location || undefined,
       page: page ? parseInt(page, 10) : undefined,
       limit: limit ? parseInt(limit, 10) : undefined,
     };
+
+    // Remove undefined values to avoid spreading
+    Object.keys(filters).forEach(
+      (key) => filters[key] === undefined && delete filters[key],
+    );
 
     const result = await getListings(filters);
 
@@ -196,6 +218,26 @@ export async function handleGetListing(
 ) {
   try {
     const { listingId } = req.params as { listingId: string };
+
+    if (ObjectId.isValid(listingId)) {
+      const db = await connectDB();
+      const listings = db.collection<ListingDoc>("listings");
+      const _id = new ObjectId(listingId);
+
+      const existing = await listings.findOne(
+        { _id },
+        { projection: { sellerId: 1 } },
+      );
+
+      const isAdmin = req.user?.role === "admin";
+      const isOwner =
+        !!req.user?.id && String(existing?.sellerId) === String(req.user.id);
+
+      if (existing && !isAdmin && !isOwner) {
+        await listings.updateOne({ _id }, { $inc: { views: 1 } });
+      }
+    }
+
     const listing = await getListingById(listingId);
 
     return sendSuccess(res, listing);
