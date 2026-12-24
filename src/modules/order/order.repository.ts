@@ -9,26 +9,28 @@ export class OrderRepository {
   }
 
   async findBuyerOrders(buyerId: ObjectId) {
-    const results = await this.orders.aggregate([
-      { $match: { buyerId } },
-      {
-        $lookup: {
-          from: "listings",
-          let: { listingId: "$listingId" },
-          pipeline: [
-            { $match: { $expr: { $eq: ["$_id", "$$listingId"] } } },
-            {
-              $project: {
-                title: 1,
-                price: 1,
+    const results = await this.orders
+      .aggregate([
+        { $match: { buyerId } },
+        {
+          $lookup: {
+            from: "listings",
+            let: { listingId: "$listingId" },
+            pipeline: [
+              { $match: { $expr: { $eq: ["$_id", "$$listingId"] } } },
+              {
+                $project: {
+                  title: 1,
+                  price: 1,
+                },
               },
-            },
-          ],
-          as: "listing",
+            ],
+            as: "listing",
+          },
         },
-      },
-      { $unwind: { path: "$listing", preserveNullAndEmptyArrays: true } },
-    ]).toArray();
+        { $unwind: { path: "$listing", preserveNullAndEmptyArrays: true } },
+      ])
+      .toArray();
 
     return results;
   }
@@ -37,10 +39,24 @@ export class OrderRepository {
     return this.orders.find({ sellerId }).sort({ createdAt: -1 }).toArray();
   }
 
-  async findPage(owner: "buyerId" | "sellerId", id: ObjectId, page: number, limit: number, status?: OrderStatus) {
-    const filter: Filter<OrderDoc> = { [owner]: id, ...(status ? { status } : {}) };
+  async findPage(
+    owner: "buyerId" | "sellerId",
+    id: ObjectId,
+    page: number,
+    limit: number,
+    status?: OrderStatus,
+  ) {
+    const filter: Filter<OrderDoc> = {
+      [owner]: id,
+      ...(status ? { status } : {}),
+    };
     const [orders, total] = await Promise.all([
-      this.orders.find(filter).sort({ createdAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit).toArray(),
+      this.orders
+        .find(filter)
+        .sort({ createdAt: -1, _id: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .toArray(),
       this.orders.countDocuments(filter),
     ]);
     return { orders, total, page, limit };

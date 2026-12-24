@@ -17,13 +17,21 @@ function parseObjectId(value: string, label: string): ObjectId {
 
 function requireSeller(actor: OrderActor) {
   if (actor.role !== "seller") {
-    throw new ServiceError(403, "SELLER_ONLY", "Only sellers can perform this action");
+    throw new ServiceError(
+      403,
+      "SELLER_ONLY",
+      "Only sellers can perform this action",
+    );
   }
 }
 
 function requireBuyer(actor: OrderActor) {
   if (actor.role !== "user" && actor.role !== "seller") {
-    throw new ServiceError(403, "BUYER_ONLY", "This action is not available for your account");
+    throw new ServiceError(
+      403,
+      "BUYER_ONLY",
+      "This action is not available for your account",
+    );
   }
 }
 
@@ -33,7 +41,14 @@ export class OrderService {
     const buyerId = parseObjectId(actor.id, "user ID");
     const db = await connectDB();
     const repository = new OrderRepository(db);
-    if (page) return repository.findPage("buyerId", buyerId, page.page, page.limit, page.status);
+    if (page)
+      return repository.findPage(
+        "buyerId",
+        buyerId,
+        page.page,
+        page.limit,
+        page.status,
+      );
     const orders = await repository.findBuyerOrders(buyerId);
     return { orders, total: orders.length };
   }
@@ -43,7 +58,14 @@ export class OrderService {
     const sellerId = parseObjectId(actor.id, "seller ID");
     const db = await connectDB();
     const repository = new OrderRepository(db);
-    if (page) return repository.findPage("sellerId", sellerId, page.page, page.limit, page.status);
+    if (page)
+      return repository.findPage(
+        "sellerId",
+        sellerId,
+        page.page,
+        page.limit,
+        page.status,
+      );
     const orders = await repository.findSellerOrders(sellerId);
     return { orders, total: orders.length };
   }
@@ -90,14 +112,19 @@ export class OrderService {
     }
 
     if (existingOrder[ownerField].toString() !== userId.toString()) {
-      throw new ServiceError(403, "ORDER_FORBIDDEN", "You are not allowed to update this order");
+      throw new ServiceError(
+        403,
+        "ORDER_FORBIDDEN",
+        "You are not allowed to update this order",
+      );
     }
 
     // A buyer cannot cancel while a gateway session is pending or after money has been captured.
     // Paid-order cancellation must go through a separately verified refund workflow.
     if (
       nextStatus === "cancelled" &&
-      (existingOrder.paymentStatus === "pending" || existingOrder.paymentStatus === "paid")
+      (existingOrder.paymentStatus === "pending" ||
+        existingOrder.paymentStatus === "paid")
     ) {
       throw new ServiceError(
         409,
@@ -147,22 +174,28 @@ export class OrderService {
     return updatedOrder;
   }
 
-  async createOrder(actor: OrderActor, listingId: ObjectId, shippingAddress: Record<string, unknown>) {
+  async createOrder(
+    actor: OrderActor,
+    listingId: ObjectId,
+    shippingAddress: Record<string, unknown>,
+  ) {
     requireBuyer(actor);
     const buyerId = parseObjectId(actor.id, "user ID");
-    
+
     // Get listing details for price and seller
     const db = await connectDB();
     const repository = new OrderRepository(db);
-    const listing = await db.collection("listings").findOne({ _id: listingId }, { projection: { price: 1, sellerId: 1 } });
-    
+    const listing = await db
+      .collection("listings")
+      .findOne({ _id: listingId }, { projection: { price: 1, sellerId: 1 } });
+
     if (!listing) {
       throw new ServiceError(404, "LISTING_NOT_FOUND", "Listing not found");
     }
-    
+
     const sellerId = listing.sellerId;
     const amount = listing.price;
-    
+
     // Create the order with paymentStatus: "unpaid" and status: "pending"
     const orderId = await repository.createOrder(
       buyerId,
@@ -171,7 +204,7 @@ export class OrderService {
       amount,
       shippingAddress,
     );
-    
+
     return { orderId, amount };
   }
 
@@ -214,4 +247,3 @@ export class OrderService {
 }
 
 export const orderService = new OrderService();
-

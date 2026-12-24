@@ -110,44 +110,87 @@ router.get(
   },
 );
 
-router.get("/admin/orders", requireAuth, requireAdmin, async (req, res, next) => {
-  try {
-    const db = await connectDB();
-    const query = (key: string) => typeof req.query[key] === "string" ? req.query[key] as string : "";
-    const page = Math.max(1, Math.floor(Number(query("page")) || 1));
-    const limit = Math.min(100, Math.max(1, Math.floor(Number(query("limit")) || 10)));
-    const filter: Record<string, unknown> = {};
-    if (query("status")) filter.status = query("status");
-    if (query("paymentStatus")) filter.paymentStatus = query("paymentStatus");
-    const dates: Record<string, Date> = {};
-    for (const [key, operator] of [["startDate", "$gte"], ["endDate", "$lte"]]) {
-      const value = query(key);
-      if (!value) continue;
-      const date = new Date(value.length === 10 && operator === "$lte" ? value + "T23:59:59.999Z" : value);
-      if (Number.isNaN(date.getTime())) return res.status(400).json({ success: false, error: { message: "Invalid date range" } });
-      dates[operator] = date;
+router.get(
+  "/admin/orders",
+  requireAuth,
+  requireAdmin,
+  async (req, res, next) => {
+    try {
+      const db = await connectDB();
+      const query = (key: string) =>
+        typeof req.query[key] === "string" ? (req.query[key] as string) : "";
+      const page = Math.max(1, Math.floor(Number(query("page")) || 1));
+      const limit = Math.min(
+        100,
+        Math.max(1, Math.floor(Number(query("limit")) || 10)),
+      );
+      const filter: Record<string, unknown> = {};
+      if (query("status")) filter.status = query("status");
+      if (query("paymentStatus")) filter.paymentStatus = query("paymentStatus");
+      const dates: Record<string, Date> = {};
+      for (const [key, operator] of [
+        ["startDate", "$gte"],
+        ["endDate", "$lte"],
+      ]) {
+        const value = query(key);
+        if (!value) continue;
+        const date = new Date(
+          value.length === 10 && operator === "$lte"
+            ? value + "T23:59:59.999Z"
+            : value,
+        );
+        if (Number.isNaN(date.getTime()))
+          return res
+            .status(400)
+            .json({ success: false, error: { message: "Invalid date range" } });
+        dates[operator] = date;
+      }
+      if (Object.keys(dates).length) filter.createdAt = dates;
+      const search = query("search").trim();
+      if (search) {
+        const escaped = search.replace(/[.*+?^$(){}|[\]\\]/g, "\\$&");
+        const pattern = { $regex: escaped, $options: "i" };
+        const users = await db
+          .collection("user")
+          .find({ $or: [{ name: pattern }, { email: pattern }] })
+          .project({ _id: 1 })
+          .toArray();
+        const ids = users.map((u) => u._id);
+        const conditions: Record<string, unknown>[] = [
+          { buyerId: { $in: ids } },
+          { sellerId: { $in: ids } },
+          { tranId: pattern },
+        ];
+        if (ObjectId.isValid(search))
+          conditions.push({ _id: new ObjectId(search) });
+        filter.$or = conditions;
+      }
+      const sort = ["createdAt", "amount", "status", "paymentStatus"].includes(
+        query("sort"),
+      )
+        ? query("sort")
+        : "createdAt";
+      const direction = query("order") === "1" ? 1 : -1;
+      const collection = db.collection("orders");
+      const [total, orders] = await Promise.all([
+        collection.countDocuments(filter),
+        collection
+          .find(filter)
+          .sort({ [sort]: direction, _id: -1 })
+          .skip((page - 1) * limit)
+          .limit(limit)
+          .toArray(),
+      ]);
+      return res.json({
+        success: true,
+        data: await enrichAdminOrders(orders, db),
+        meta: { page, limit, total, pages: Math.ceil(total / limit) },
+      });
+    } catch (error) {
+      next(error);
     }
-    if (Object.keys(dates).length) filter.createdAt = dates;
-    const search = query("search").trim();
-    if (search) {
-      const escaped = search.replace(/[.*+?^$(){}|[\]\\]/g, "\\$&");
-      const pattern = { $regex: escaped, $options: "i" };
-      const users = await db.collection("user").find({ $or: [{ name: pattern }, { email: pattern }] }).project({ _id: 1 }).toArray();
-      const ids = users.map(u => u._id);
-      const conditions: Record<string, unknown>[] = [{ buyerId: { $in: ids } }, { sellerId: { $in: ids } }, { tranId: pattern }];
-      if (ObjectId.isValid(search)) conditions.push({ _id: new ObjectId(search) });
-      filter.$or = conditions;
-    }
-    const sort = ["createdAt", "amount", "status", "paymentStatus"].includes(query("sort")) ? query("sort") : "createdAt";
-    const direction = query("order") === "1" ? 1 : -1;
-    const collection = db.collection("orders");
-    const [total, orders] = await Promise.all([
-      collection.countDocuments(filter),
-      collection.find(filter).sort({ [sort]: direction, _id: -1 }).skip((page - 1) * limit).limit(limit).toArray(),
-    ]);
-    return res.json({ success: true, data: await enrichAdminOrders(orders, db), meta: { page, limit, total, pages: Math.ceil(total / limit) } });
-  } catch (error) { next(error); }
-});
+  },
+);
 
 router.patch(
   "/admin/users/:id/ban",
@@ -401,7 +444,14 @@ router.post(
       );
 
       if (orderResult.matchedCount === 0) {
-        return res.status(409).json({ success: false, data: null, error: { code: "REFUND_EXISTS", message: "A refund has already been requested" } });
+        return res.status(409).json({
+          success: false,
+          data: null,
+          error: {
+            code: "REFUND_EXISTS",
+            message: "A refund has already been requested",
+          },
+        });
       }
 
       // Update payment: set refund tracking fields (do NOT set status to "refunded" before provider confirmation)
@@ -486,4 +536,3 @@ router.use("/notifications", notificationRouter);
 router.use("/ai", aiAssistantRouter);
 
 export default router;
-

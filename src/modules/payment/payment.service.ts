@@ -33,7 +33,8 @@ function parseObjectId(value: string, label: string): ObjectId {
 function firstString(...values: unknown[]): string {
   for (const value of values) {
     if (typeof value === "string" && value.trim()) return value.trim();
-    if (typeof value === "number" && Number.isFinite(value)) return String(value);
+    if (typeof value === "number" && Number.isFinite(value))
+      return String(value);
   }
   return "";
 }
@@ -65,7 +66,6 @@ function safeGatewayResponse(
   };
 }
 
-
 function getServerUrl(): string {
   const raw =
     process.env.SERVER_URL ||
@@ -85,13 +85,21 @@ function makeTransactionId(): string {
 
 function assertBuyer(actor: PaymentActor) {
   if (actor.role !== "user" && actor.role !== "seller") {
-    throw new ServiceError(403, "BUYER_ONLY", "Only customers can initiate payments");
+    throw new ServiceError(
+      403,
+      "BUYER_ONLY",
+      "Only customers can initiate payments",
+    );
   }
 }
 
 function getMongoClient() {
   if (!clientPromise) {
-    throw new ServiceError(500, "DATABASE_UNAVAILABLE", "Database client is not initialized");
+    throw new ServiceError(
+      500,
+      "DATABASE_UNAVAILABLE",
+      "Database client is not initialized",
+    );
   }
   return clientPromise;
 }
@@ -118,12 +126,21 @@ export class PaymentService {
       );
     }
     if (order.paymentStatus === "paid") {
-      throw new ServiceError(409, "ORDER_ALREADY_PAID", "This order is already paid");
+      throw new ServiceError(
+        409,
+        "ORDER_ALREADY_PAID",
+        "This order is already paid",
+      );
     }
 
-    const existingPending = await payments.findByOrderAndStatus(orderId, "pending");
+    const existingPending = await payments.findByOrderAndStatus(
+      orderId,
+      "pending",
+    );
     if (existingPending) {
-      const existingUrl = firstString(existingPending.gatewayResponse.GatewayPageURL);
+      const existingUrl = firstString(
+        existingPending.gatewayResponse.GatewayPageURL,
+      );
       if (existingUrl) {
         return {
           transactionId: existingPending.transactionId,
@@ -147,7 +164,11 @@ export class PaymentService {
     }
 
     const amount = Number(order.amount);
-    if (!Number.isFinite(amount) || amount < MINIMUM_AMOUNT || amount > MAXIMUM_AMOUNT) {
+    if (
+      !Number.isFinite(amount) ||
+      amount < MINIMUM_AMOUNT ||
+      amount > MAXIMUM_AMOUNT
+    ) {
       throw new ServiceError(
         400,
         "INVALID_ORDER_AMOUNT",
@@ -157,18 +178,36 @@ export class PaymentService {
 
     const buyer = await db.collection("user").findOne({ _id: buyerId });
     if (!buyer) {
-      throw new ServiceError(404, "BUYER_NOT_FOUND", "Customer account not found");
+      throw new ServiceError(
+        404,
+        "BUYER_NOT_FOUND",
+        "Customer account not found",
+      );
     }
 
     const shipping = asRecord(order.shippingAddress);
-    const name = firstString(shipping.fullName, shipping.name, buyer.name, buyer.email);
+    const name = firstString(
+      shipping.fullName,
+      shipping.name,
+      buyer.name,
+      buyer.email,
+    );
     const email = firstString(buyer.email);
+
     const phone = firstString(
       shipping.phone,
       shipping.phoneNumber,
       buyer.phoneNumber,
       buyer.phone,
     );
+
+    if (!phone) {
+      throw new ServiceError(
+        400,
+        "SHIPPING_PHONE_REQUIRED",
+        "A phone number is required in the order shipping details before payment",
+      );
+    }
     const address1 = firstString(
       shipping.addressLine1,
       shipping.address,
@@ -178,7 +217,12 @@ export class PaymentService {
       "Dhaka",
     );
     const city = firstString(shipping.city, shipping.district, "Dhaka");
-    const postcode = firstString(shipping.postcode, shipping.postalCode, shipping.zipCode, "1000");
+    const postcode = firstString(
+      shipping.postcode,
+      shipping.postalCode,
+      shipping.zipCode,
+      "1000",
+    );
     const country = firstString(shipping.country, "Bangladesh");
 
     if (!email || !/^\S+@\S+\.\S+$/.test(email)) {
@@ -196,11 +240,16 @@ export class PaymentService {
       );
     }
 
-    const listing = await db.collection("listings").findOne(
-      { _id: order.listingId },
-      { projection: { title: 1, category: 1, categoryName: 1 } },
-    );
-    const productName = firstString(listing?.title, "Marketplace product").slice(0, 200);
+    const listing = await db
+      .collection("listings")
+      .findOne(
+        { _id: order.listingId },
+        { projection: { title: 1, category: 1, categoryName: 1 } },
+      );
+    const productName = firstString(
+      listing?.title,
+      "Marketplace product",
+    ).slice(0, 200);
     const productCategory = firstString(
       listing?.categoryName,
       listing?.category,
@@ -234,10 +283,18 @@ export class PaymentService {
           { session },
         );
         if (!freshOrder || freshOrder.status !== "pending") {
-          throw new ServiceError(409, "ORDER_NOT_PAYABLE", "This order can no longer be paid");
+          throw new ServiceError(
+            409,
+            "ORDER_NOT_PAYABLE",
+            "This order can no longer be paid",
+          );
         }
         if (freshOrder.paymentStatus === "paid") {
-          throw new ServiceError(409, "ORDER_ALREADY_PAID", "This order is already paid");
+          throw new ServiceError(
+            409,
+            "ORDER_ALREADY_PAID",
+            "This order is already paid",
+          );
         }
         if (freshOrder.paymentStatus === "pending") {
           throw new ServiceError(
@@ -308,7 +365,10 @@ export class PaymentService {
         throw new ServiceError(
           502,
           "PAYMENT_SESSION_FAILED",
-          firstString(gatewayResponse.failedreason, "SSLCommerz could not create a payment session"),
+          firstString(
+            gatewayResponse.failedreason,
+            "SSLCommerz could not create a payment session",
+          ),
         );
       }
 
@@ -380,7 +440,9 @@ export class PaymentService {
       );
     }
 
-    const transaction = query.element?.find((item) => item.tran_id === transactionId);
+    const transaction = query.element?.find(
+      (item) => item.tran_id === transactionId,
+    );
     if (!transaction) {
       return { transactionId, status: "pending" as const };
     }
@@ -388,7 +450,11 @@ export class PaymentService {
     const status = transaction.status?.toUpperCase();
     if (status === "VALID" || status === "VALIDATED") {
       if (!transaction.val_id) {
-        throw new ServiceError(502, "MISSING_VALIDATION_ID", "SSLCommerz returned no validation ID");
+        throw new ServiceError(
+          502,
+          "MISSING_VALIDATION_ID",
+          "SSLCommerz returned no validation ID",
+        );
       }
       await this.verifyAndComplete(transactionId, transaction.val_id);
       return { transactionId, status: "paid" as const };
@@ -408,10 +474,18 @@ export class PaymentService {
     const payment = await repository.findByTransactionId(transactionId);
 
     if (!payment) {
-      throw new ServiceError(404, "PAYMENT_NOT_FOUND", "Payment transaction not found");
+      throw new ServiceError(
+        404,
+        "PAYMENT_NOT_FOUND",
+        "Payment transaction not found",
+      );
     }
     if (payment.status === "paid") {
-      return { transactionId, orderId: payment.orderId.toString(), status: "paid" as const };
+      return {
+        transactionId,
+        orderId: payment.orderId.toString(),
+        status: "paid" as const,
+      };
     }
 
     const gatewayResult = await validateSslCommerzTransaction(validationId);
@@ -421,16 +495,27 @@ export class PaymentService {
       currency: "BDT",
     });
     if (gatewayResult.val_id && gatewayResult.val_id !== validationId) {
-      throw new ServiceError(400, "VALIDATION_ID_MISMATCH", "SSLCommerz validation ID mismatch");
+      throw new ServiceError(
+        400,
+        "VALIDATION_ID_MISMATCH",
+        "SSLCommerz validation ID mismatch",
+      );
     }
 
     const mongoClient = await getMongoClient();
     const session = mongoClient.startSession();
     try {
       await session.withTransaction(async () => {
-        const currentPayment = await repository.findByTransactionId(transactionId, session);
+        const currentPayment = await repository.findByTransactionId(
+          transactionId,
+          session,
+        );
         if (!currentPayment) {
-          throw new ServiceError(404, "PAYMENT_NOT_FOUND", "Payment transaction not found");
+          throw new ServiceError(
+            404,
+            "PAYMENT_NOT_FOUND",
+            "Payment transaction not found",
+          );
         }
         if (currentPayment.status === "paid") return;
 
@@ -444,7 +529,11 @@ export class PaymentService {
           { session },
         );
         if (!order) {
-          throw new ServiceError(404, "ORDER_NOT_FOUND", "Related order not found");
+          throw new ServiceError(
+            404,
+            "ORDER_NOT_FOUND",
+            "Related order not found",
+          );
         }
 
         const anotherPaidPayment = await repository.findByOrderAndStatus(
@@ -452,7 +541,10 @@ export class PaymentService {
           "paid",
           session,
         );
-        if (anotherPaidPayment && anotherPaidPayment.transactionId !== transactionId) {
+        if (
+          anotherPaidPayment &&
+          anotherPaidPayment.transactionId !== transactionId
+        ) {
           throw new ServiceError(
             409,
             "ORDER_ALREADY_PAID",
@@ -460,7 +552,10 @@ export class PaymentService {
           );
         }
 
-        if (order.paymentStatus === "paid" && anotherPaidPayment?.transactionId === transactionId) {
+        if (
+          order.paymentStatus === "paid" &&
+          anotherPaidPayment?.transactionId === transactionId
+        ) {
           await repository.updatePendingOrFailed(
             transactionId,
             "paid",
@@ -474,7 +569,10 @@ export class PaymentService {
           return;
         }
 
-        if (order.status !== "pending" || !["pending", "failed", "unpaid"].includes(order.paymentStatus)) {
+        if (
+          order.status !== "pending" ||
+          !["pending", "failed", "unpaid"].includes(order.paymentStatus)
+        ) {
           throw new ServiceError(
             409,
             "ORDER_NOT_PAYABLE",
@@ -527,7 +625,11 @@ export class PaymentService {
       await session.endSession();
     }
 
-    return { transactionId, orderId: payment.orderId.toString(), status: "paid" as const };
+    return {
+      transactionId,
+      orderId: payment.orderId.toString(),
+      status: "paid" as const,
+    };
   }
 
   private async markAttemptFailed(transactionId: string) {
@@ -538,7 +640,10 @@ export class PaymentService {
 
     try {
       await session.withTransaction(async () => {
-        const payment = await repository.findByTransactionId(transactionId, session);
+        const payment = await repository.findByTransactionId(
+          transactionId,
+          session,
+        );
         if (
           !payment ||
           payment.status === "paid" ||
@@ -551,7 +656,12 @@ export class PaymentService {
         const failedPayment = await repository.updatePending(
           transactionId,
           "failed",
-          { gatewayResponse: { ...payment.gatewayResponse, terminalStatus: "FAILED" } },
+          {
+            gatewayResponse: {
+              ...payment.gatewayResponse,
+              terminalStatus: "FAILED",
+            },
+          },
           session,
         );
         if (failedPayment.modifiedCount !== 1) return;
@@ -581,17 +691,27 @@ export class PaymentService {
 
   async getSellerPayments(actor: PaymentActor) {
     if (actor.role !== "seller") {
-      throw new ServiceError(403, "SELLER_ONLY", "Only sellers can view seller payments");
+      throw new ServiceError(
+        403,
+        "SELLER_ONLY",
+        "Only sellers can view seller payments",
+      );
     }
     const sellerId = parseObjectId(actor.id, "seller ID");
     const db = await connectDB();
-    const payments = await new PaymentRepository(db).findSellerPayments(sellerId);
+    const payments = await new PaymentRepository(db).findSellerPayments(
+      sellerId,
+    );
     return { payments: payments.map(toPublicPayment), total: payments.length };
   }
 
   async getAdminPayments(actor: PaymentActor) {
     if (actor.role !== "admin") {
-      throw new ServiceError(403, "ADMIN_ONLY", "Only admins can view all payments");
+      throw new ServiceError(
+        403,
+        "ADMIN_ONLY",
+        "Only admins can view all payments",
+      );
     }
     const db = await connectDB();
     const payments = await new PaymentRepository(db).findAllPayments();
@@ -610,13 +730,20 @@ export class PaymentService {
       payment.buyerId.toString() === actor.id ||
       payment.sellerId.toString() === actor.id;
     if (actor.role !== "admin" && !isOwner) {
-      throw new ServiceError(403, "PAYMENT_FORBIDDEN", "You cannot view this payment");
+      throw new ServiceError(
+        403,
+        "PAYMENT_FORBIDDEN",
+        "You cannot view this payment",
+      );
     }
 
     return toPublicPayment(payment);
   }
 
-  getClientResultUrl(status: "success" | "failed" | "pending", transactionId?: string) {
+  getClientResultUrl(
+    status: "success" | "failed" | "pending",
+    transactionId?: string,
+  ) {
     const url = new URL("/payment/result", getClientUrl());
     url.searchParams.set("status", status);
     if (transactionId) url.searchParams.set("transactionId", transactionId);

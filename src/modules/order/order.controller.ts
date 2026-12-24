@@ -34,7 +34,12 @@ export async function createOrder(
     };
 
     if (!listingId) {
-      return sendError(res, 400, "LISTING_ID_REQUIRED", "Listing ID is required");
+      return sendError(
+        res,
+        400,
+        "LISTING_ID_REQUIRED",
+        "Listing ID is required",
+      );
     }
 
     const order = await orderService.createOrder(
@@ -58,10 +63,13 @@ export async function getMyOrders(
   next: NextFunction,
 ) {
   try {
-    const result = await orderService.getMyOrders({
-      id: req.user!.id,
-      role: req.user!.role,
-    }, parseOrderPage(req.query));
+    const result = await orderService.getMyOrders(
+      {
+        id: req.user!.id,
+        role: req.user!.role,
+      },
+      parseOrderPage(req.query),
+    );
 
     return sendSuccess(res, result);
   } catch (error) {
@@ -75,10 +83,13 @@ export async function getSellerOrders(
   next: NextFunction,
 ) {
   try {
-    const result = await orderService.getSellerOrders({
-      id: req.user!.id,
-      role: req.user!.role,
-    }, parseOrderPage(req.query));
+    const result = await orderService.getSellerOrders(
+      {
+        id: req.user!.id,
+        role: req.user!.role,
+      },
+      parseOrderPage(req.query),
+    );
 
     return sendSuccess(res, result);
   } catch (error) {

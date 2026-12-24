@@ -17,7 +17,10 @@ export async function initiatePayment(
 ) {
   try {
     const input = initiatePaymentSchema.parse(req.body);
-    const result = await paymentService.initiatePayment(getActor(req), input.orderId);
+    const result = await paymentService.initiatePayment(
+      getActor(req),
+      input.orderId,
+    );
     return sendSuccess(res, result, 201);
   } catch (error) {
     next(error);
@@ -77,13 +80,45 @@ export async function getPaymentDetails(
   }
 }
 
+function extractFromBodyOrQuery<T>(body: unknown, query: unknown, key: string): string {
+  const record = body && typeof body === "object" && !Array.isArray(body)
+    ? (body as Record<string, unknown>)
+    : {};
+  const value = record[key];
+  if (typeof value === "string" && value.trim()) return value.trim();
+  const qRecord = query && typeof query === "object" && !Array.isArray(query)
+    ? (query as Record<string, unknown>)
+    : {};
+  const qValue = qRecord[key];
+  if (typeof qValue === "string" && qValue.trim()) return qValue.trim();
+  return "";
+}
+
 export async function handleSuccessCallback(
   req: Request,
   res: Response,
   next: NextFunction,
 ) {
   try {
-    const result = await paymentService.handleSuccessCallback(req.body);
+    const transactionId = extractFromBodyOrQuery(req.body, (req as any).query, "tran_id");
+    const validationId = extractFromBodyOrQuery(req.body, (req as any).query, "val_id");
+
+    if (!transactionId || !validationId) {
+      throw new Error(
+        "SSLCommerz callback missing tran_id and/or val_id. Body keys: " +
+          Object.keys(req.body ?? {}).join(", ") +
+          ", Query keys: " + Object.keys((req as any).query ?? {}).join(", "),
+      );
+    }
+
+    // Build merged payload so the service can find tran_id/val_id in either
+    // body or query params (SSLCommerz may send data in either format)
+    const mergedBody = {
+      ...(req.body ?? {}),
+      ...((req as any).query ?? {}),
+    };
+
+    const result = await paymentService.handleSuccessCallback(mergedBody);
     return res.redirect(
       303,
       paymentService.getClientResultUrl("success", result.transactionId),
@@ -99,7 +134,31 @@ export async function handleFailureCallback(
   next: NextFunction,
 ) {
   try {
-    const result = await paymentService.handleFailureOrCancelCallback(req.body);
+    // Extract transaction ID from body or query params (SSLCommerz may send
+    // callback data as form-encoded body or as query parameters)
+    const transactionId = extractFromBodyOrQuery(
+      req.body,
+      (req as any).query,
+      "tran_id",
+    );
+
+    if (!transactionId) {
+      throw new Error(
+        "SSLCommerz failure/cancel callback missing tran_id. Body keys: " +
+          Object.keys(req.body ?? {}).join(", ") +
+          ", Query keys: " + Object.keys((req as any).query ?? {}).join(", "),
+      );
+    }
+
+    // Build a merged payload so the service can find tran_id
+    const mergedBody = {
+      ...(req.body ?? {}),
+      ...((req as any).query ?? {}),
+    };
+
+    const result = await paymentService.handleFailureOrCancelCallback(
+      mergedBody,
+    );
     return res.redirect(
       303,
       paymentService.getClientResultUrl(
@@ -118,8 +177,32 @@ export async function handleIpnCallback(
   next: NextFunction,
 ) {
   try {
-    const result = await paymentService.handleIpn(req.body);
-    return sendSuccess(res, { received: true, transactionId: result.transactionId });
+    // Extract transaction ID from body or query params
+    const transactionId = extractFromBodyOrQuery(
+      req.body,
+      (req as any).query,
+      "tran_id",
+    );
+
+    if (!transactionId) {
+      throw new Error(
+        "SSLCommerz IPN callback missing tran_id. Body keys: " +
+          Object.keys(req.body ?? {}).join(", ") +
+          ", Query keys: " + Object.keys((req as any).query ?? {}).join(", "),
+      );
+    }
+
+    // Build a merged payload so the service can find tran_id
+    const mergedBody = {
+      ...(req.body ?? {}),
+      ...((req as any).query ?? {}),
+    };
+
+    const result = await paymentService.handleIpn(mergedBody);
+    return sendSuccess(res, {
+      received: true,
+      transactionId: result.transactionId,
+    });
   } catch (error) {
     next(error);
   }

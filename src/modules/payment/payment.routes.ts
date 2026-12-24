@@ -28,12 +28,7 @@ router.post("/ipn", handleIpnCallback);
 
 // Protected routes — require authentication
 // Payment initiation is rate-limited: 10 requests per 15 minutes
-router.post(
-  "/initiate",
-  paymentInitRateLimiter,
-  requireAuth,
-  initiatePayment,
-);
+router.post("/initiate", paymentInitRateLimiter, requireAuth, initiatePayment);
 router.get("/me", requireAuth, getMyPayments);
 router.get(
   "/seller",

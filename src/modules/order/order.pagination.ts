@@ -10,6 +10,11 @@ const schema = z.object({
 export type OrderPage = z.infer<typeof schema>;
 
 export function parseOrderPage(query: Record<string, unknown>) {
-  if (query.page === undefined && query.limit === undefined && query.status === undefined) return undefined;
+  if (
+    query.page === undefined &&
+    query.limit === undefined &&
+    query.status === undefined
+  )
+    return undefined;
   return schema.parse(query);
 }
