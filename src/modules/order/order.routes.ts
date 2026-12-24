@@ -1,14 +1,11 @@
 import { Router } from "express";
 
 import { requireAuth } from "../../middleware/require-auth.js";
-import {
-  requireApprovedSeller,
-  requireRole,
-} from "../../middleware/require-role.js";
-
+import { requireRole, requireApprovedSeller } from "../../middleware/require-role.js";
 import {
   cancelOrder,
   confirmOrder,
+  createOrder,
   deliverOrder,
   getMyOrders,
   getOrderDetails,
@@ -22,6 +19,12 @@ router.use(requireAuth);
 
 // Buyer routes
 router.get("/me", getMyOrders);
+
+router.post(
+  "/",
+  requireAuth,
+  createOrder,
+);
 
 router.patch("/:id/cancel", cancelOrder);
 

@@ -1,7 +1,8 @@
+import { ObjectId } from "mongodb";
 import { parseOrderPage } from "./order.pagination.js";
 import type { NextFunction, Request, Response } from "express";
 
-import { sendSuccess } from "../../lib/api-response.js";
+import { sendSuccess, sendError } from "../../lib/api-response.js";
 import { orderService } from "./order.service.js";
 
 function getParamId(value: string | string[]): string {
@@ -12,6 +13,43 @@ function getParamId(value: string | string[]): string {
   }
 
   return id;
+}
+
+function parseObjectId(value: string, label: string): ObjectId {
+  if (!ObjectId.isValid(value)) {
+    throw new Error(`Invalid ${label}`);
+  }
+  return new ObjectId(value);
+}
+
+export async function createOrder(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    const { listingId, shippingAddress } = req.body as {
+      listingId: string;
+      shippingAddress: Record<string, unknown>;
+    };
+
+    if (!listingId) {
+      return sendError(res, 400, "LISTING_ID_REQUIRED", "Listing ID is required");
+    }
+
+    const order = await orderService.createOrder(
+      {
+        id: req.user!.id,
+        role: req.user!.role,
+      },
+      parseObjectId(listingId, "listing ID"),
+      shippingAddress,
+    );
+
+    return sendSuccess(res, order, 201);
+  } catch (error) {
+    next(error);
+  }
 }
 
 export async function getMyOrders(

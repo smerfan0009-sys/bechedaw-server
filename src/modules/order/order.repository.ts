@@ -1,5 +1,5 @@
 import { ObjectId, type Db, type Filter } from "mongodb";
-import type { OrderDoc, OrderStatus } from "./order.model.js";
+import type { OrderDoc, OrderStatus, ShippingAddress } from "./order.model.js";
 
 export class OrderRepository {
   constructor(private readonly db: Db) {}
@@ -148,5 +148,27 @@ export class OrderRepository {
       },
       { returnDocument: "after" },
     );
+  }
+
+  async createOrder(
+    buyerId: ObjectId,
+    sellerId: ObjectId,
+    listingId: ObjectId,
+    amount: number,
+    shippingAddress: Record<string, unknown>,
+  ) {
+    const orderData = {
+      buyerId,
+      sellerId,
+      listingId,
+      amount,
+      status: "pending",
+      paymentStatus: "unpaid",
+      shippingAddress,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    const result = await this.orders.insertOne(orderData as any);
+    return result.insertedId;
   }
 }

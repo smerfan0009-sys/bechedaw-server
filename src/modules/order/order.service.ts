@@ -6,6 +6,7 @@ import { ServiceError } from "../../lib/http-error.js";
 import type { OrderActor, OrderStatus } from "./order.model.js";
 import { OrderRepository } from "./order.repository.js";
 import { notificationService } from "../notification/notification.service.js";
+import { paymentService } from "../payment/payment.service.js";
 
 function parseObjectId(value: string, label: string): ObjectId {
   if (!ObjectId.isValid(value)) {
@@ -144,6 +145,34 @@ export class OrderService {
     );
 
     return updatedOrder;
+  }
+
+  async createOrder(actor: OrderActor, listingId: ObjectId, shippingAddress: Record<string, unknown>) {
+    requireBuyer(actor);
+    const buyerId = parseObjectId(actor.id, "user ID");
+    
+    // Get listing details for price and seller
+    const db = await connectDB();
+    const repository = new OrderRepository(db);
+    const listing = await db.collection("listings").findOne({ _id: listingId }, { projection: { price: 1, sellerId: 1 } });
+    
+    if (!listing) {
+      throw new ServiceError(404, "LISTING_NOT_FOUND", "Listing not found");
+    }
+    
+    const sellerId = listing.sellerId;
+    const amount = listing.price;
+    
+    // Create the order with paymentStatus: "unpaid" and status: "pending"
+    const orderId = await repository.createOrder(
+      buyerId,
+      sellerId,
+      listingId,
+      amount,
+      shippingAddress,
+    );
+    
+    return { orderId, amount };
   }
 
   async confirmOrder(actor: OrderActor, id: string) {
