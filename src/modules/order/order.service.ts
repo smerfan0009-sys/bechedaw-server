@@ -1,3 +1,4 @@
+import { enrichAdminOrders } from "./order.admin-data.js";
 import type { OrderPage } from "./order.pagination.js";
 import { ObjectId } from "mongodb";
 import { connectDB } from "../../config/db.js";
@@ -57,7 +58,7 @@ export class OrderService {
       if (!order) {
         throw new ServiceError(404, "ORDER_NOT_FOUND", "Order not found");
       }
-      return order;
+      return (await enrichAdminOrders([order], await connectDB()))[0];
     }
 
     const userId = parseObjectId(actor.id, "user ID");
@@ -184,3 +185,4 @@ export class OrderService {
 }
 
 export const orderService = new OrderService();
+

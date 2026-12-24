@@ -1,3 +1,4 @@
+import { enrichAdminOrders } from "../modules/order/order.admin-data.js";
 import { Router } from "express";
 import { requireAuth } from "../middleware/require-auth.js";
 import { requireAdmin } from "../middleware/require-admin.js";
@@ -109,92 +110,44 @@ router.get(
   },
 );
 
-router.get(
-  "/admin/orders",
-  requireAuth,
-  requireAdmin,
-  async (req, res, next) => {
-    try {
-      const db = await connectDB();
-      const ordersCollection = db.collection("order");
-
-      // Parse query parameters
-      const page = parseInt(req.query.page as string) || 1;
-      const limit = parseInt(req.query.limit as string) || 10;
-      const skip = (page - 1) * limit;
-
-      // Build filter
-      const filter: any = {};
-
-      // Search by order ID, buyer email, or seller email
-      if (req.query.search) {
-        const search = String(req.query.search);
-        filter.$or = [
-          { tranId: { $regex: search } },
-          { buyerEmail: { $regex: search, $options: "i" } },
-          { sellerEmail: { $regex: search, $options: "i" } },
-        ];
-      }
-
-      // Filter by status
-      if (req.query.status) {
-        filter.status = req.query.status;
-      }
-
-      // Filter by payment status
-      if (req.query.paymentStatus) {
-        filter.paymentStatus = req.query.paymentStatus;
-      }
-
-      // Date range filtering
-      if (req.query.startDate || req.query.endDate) {
-        filter.createdAt = {};
-        if (req.query.startDate) {
-          filter.createdAt.$gte = new Date(String(req.query.startDate));
-        }
-        if (req.query.endDate) {
-          filter.createdAt.$lte = new Date(String(req.query.endDate));
-        }
-      }
-
-      // Calculate total and fetch orders
-      const total = await ordersCollection.countDocuments(filter);
-      const sortKey = (req.query.sort as string) || "createdAt";
-      const sortDir = Number(req.query.order) || -1;
-      const docs = await ordersCollection
-        .find(filter)
-        .sort({ [sortKey]: sortDir } as any)
-        .skip(skip)
-        .limit(limit)
-        .toArray();
-
-      // Serialize - never return sensitive fields, include required fields
-      const orderRecords = docs.map((o) => ({
-        _id: o._id.toString(),
-        tranId: o.tranId || o._id.toString().slice(-6),
-        buyerEmail: o.buyerEmail,
-        sellerEmail: o.sellerEmail,
-        amount: o.amount,
-        status: o.status,
-        paymentStatus: o.paymentStatus,
-        createdAt: o.createdAt,
-      }));
-
-      return res.json({
-        success: true,
-        data: orderRecords,
-        meta: {
-          page,
-          limit,
-          total,
-          pages: Math.ceil(total / limit),
-        },
-      });
-    } catch (error) {
-      next(error);
+router.get("/admin/orders", requireAuth, requireAdmin, async (req, res, next) => {
+  try {
+    const db = await connectDB();
+    const query = (key: string) => typeof req.query[key] === "string" ? req.query[key] as string : "";
+    const page = Math.max(1, Math.floor(Number(query("page")) || 1));
+    const limit = Math.min(100, Math.max(1, Math.floor(Number(query("limit")) || 10)));
+    const filter: Record<string, unknown> = {};
+    if (query("status")) filter.status = query("status");
+    if (query("paymentStatus")) filter.paymentStatus = query("paymentStatus");
+    const dates: Record<string, Date> = {};
+    for (const [key, operator] of [["startDate", "$gte"], ["endDate", "$lte"]]) {
+      const value = query(key);
+      if (!value) continue;
+      const date = new Date(value.length === 10 && operator === "$lte" ? value + "T23:59:59.999Z" : value);
+      if (Number.isNaN(date.getTime())) return res.status(400).json({ success: false, error: { message: "Invalid date range" } });
+      dates[operator] = date;
     }
-  },
-);
+    if (Object.keys(dates).length) filter.createdAt = dates;
+    const search = query("search").trim();
+    if (search) {
+      const escaped = search.replace(/[.*+?^$(){}|[\]\\]/g, "\\$&");
+      const pattern = { $regex: escaped, $options: "i" };
+      const users = await db.collection("user").find({ $or: [{ name: pattern }, { email: pattern }] }).project({ _id: 1 }).toArray();
+      const ids = users.map(u => u._id);
+      const conditions: Record<string, unknown>[] = [{ buyerId: { $in: ids } }, { sellerId: { $in: ids } }, { tranId: pattern }];
+      if (ObjectId.isValid(search)) conditions.push({ _id: new ObjectId(search) });
+      filter.$or = conditions;
+    }
+    const sort = ["createdAt", "amount", "status", "paymentStatus"].includes(query("sort")) ? query("sort") : "createdAt";
+    const direction = query("order") === "1" ? 1 : -1;
+    const collection = db.collection("orders");
+    const [total, orders] = await Promise.all([
+      collection.countDocuments(filter),
+      collection.find(filter).sort({ [sort]: direction, _id: -1 }).skip((page - 1) * limit).limit(limit).toArray(),
+    ]);
+    return res.json({ success: true, data: await enrichAdminOrders(orders, db), meta: { page, limit, total, pages: Math.ceil(total / limit) } });
+  } catch (error) { next(error); }
+});
 
 router.patch(
   "/admin/users/:id/ban",
@@ -359,7 +312,7 @@ router.post(
   async (req, res, next) => {
     try {
       const db = await connectDB();
-      const ordersCollection = db.collection("order");
+      const ordersCollection = db.collection("orders");
       const paymentsCollection = db.collection("payments");
 
       const id =
@@ -435,7 +388,7 @@ router.post(
       const orderResult = await ordersCollection.updateOne(
         {
           _id: new ObjectId(id),
-          refundId: undefined,
+          refundId: null,
           status: { $ne: "delivered" },
         },
         {
@@ -448,33 +401,7 @@ router.post(
       );
 
       if (orderResult.matchedCount === 0) {
-        // Determine why the update didn't match using the initially-fetched order
-        if (order.status === "delivered") {
-          return res.status(400).json({
-            success: false,
-            error: {
-              code: "REFUND_FAILED",
-              message: "Order cannot be refunded (already delivered)",
-            },
-          });
-        }
-        if (order.refundId) {
-          return res.status(400).json({
-            success: false,
-            error: {
-              code: "REFUND_IN_PROGRESS",
-              message: "Refund already in progress for this order",
-            },
-          });
-        }
-        // No order found (should not happen since we checked above, but fallback)
-        return res.status(404).json({
-          success: false,
-          error: {
-            code: "ORDER_NOT_FOUND",
-            message: "Order not found during update",
-          },
-        });
+        return res.status(409).json({ success: false, data: null, error: { code: "REFUND_EXISTS", message: "A refund has already been requested" } });
       }
 
       // Update payment: set refund tracking fields (do NOT set status to "refunded" before provider confirmation)
@@ -559,3 +486,4 @@ router.use("/notifications", notificationRouter);
 router.use("/ai", aiAssistantRouter);
 
 export default router;
+

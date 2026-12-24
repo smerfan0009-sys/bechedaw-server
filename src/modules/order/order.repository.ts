@@ -9,7 +9,28 @@ export class OrderRepository {
   }
 
   async findBuyerOrders(buyerId: ObjectId) {
-    return this.orders.find({ buyerId }).sort({ createdAt: -1 }).toArray();
+    const results = await this.orders.aggregate([
+      { $match: { buyerId } },
+      {
+        $lookup: {
+          from: "listings",
+          let: { listingId: "$listingId" },
+          pipeline: [
+            { $match: { $expr: { $eq: ["$_id", "$$listingId"] } } },
+            {
+              $project: {
+                title: 1,
+                price: 1,
+              },
+            },
+          ],
+          as: "listing",
+        },
+      },
+      { $unwind: { path: "$listing", preserveNullAndEmptyArrays: true } },
+    ]).toArray();
+
+    return results;
   }
 
   async findSellerOrders(sellerId: ObjectId) {
