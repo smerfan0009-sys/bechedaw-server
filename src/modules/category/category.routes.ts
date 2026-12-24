@@ -20,14 +20,14 @@ router.use(requireAuth);
 router.post(
   "/",
   requireRole("admin"),
-  validateBody(createCategorySchema),
+  validateBody(createCategorySchema.shape.body),
   createCategory,
 );
 
 router.put(
   "/:slug",
   requireRole("admin"),
-  validateBody(updateCategorySchema),
+  validateBody(updateCategorySchema.shape.body),
   updateCategory,
 );
 

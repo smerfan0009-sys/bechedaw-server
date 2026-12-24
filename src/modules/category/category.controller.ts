@@ -1,8 +1,13 @@
 import type { NextFunction, Request, Response } from "express";
 import { sendSuccess, sendError } from "../../lib/api-response.js";
 import * as categoryService from "./category.service.js";
-import { requireAuth } from "../../middleware/require-auth.js";
-import { requireRole } from "../../middleware/require-role.js";
+
+function handleCategoryError(error: unknown, res: Response, next: NextFunction) {
+  if (error instanceof categoryService.CategoryError) {
+    return sendError(res, error.status, error.code, error.message);
+  }
+  next(error);
+}
 
 export async function createCategory(
   req: Request,
@@ -15,20 +20,24 @@ export async function createCategory(
       return sendError(res, 403, "FORBIDDEN", "Admin access required");
     }
 
-    const { slug, name, image } = req.body as {
+    const { slug, name, description, image, isActive } = req.body as {
       slug: string;
       name: string;
-      image: string;
+      description?: string;
+      image?: string;
+      isActive?: boolean;
     };
 
     const category = await categoryService.createCategory(slug, {
       name,
+      description,
       image,
+      isActive,
     });
 
     return sendSuccess(res, category, 201);
   } catch (error) {
-    next(error);
+    return handleCategoryError(error, res, next);
   }
 }
 
@@ -81,21 +90,23 @@ export async function updateCategory(
       return sendError(res, 403, "FORBIDDEN", "Admin access required");
     }
 
-    const { name, image, isActive } = req.body as {
+    const { name, description, image, isActive } = req.body as {
       name?: string;
+      description?: string;
       image?: string;
       isActive?: boolean;
     };
 
     const updated = await categoryService.updateCategory(slug, {
       name,
+      description,
       image,
       isActive,
     });
 
     return sendSuccess(res, updated);
   } catch (error) {
-    next(error);
+    return handleCategoryError(error, res, next);
   }
 }
 
@@ -116,6 +127,6 @@ export async function deleteCategory(
 
     return sendSuccess(res, { slug });
   } catch (error) {
-    next(error);
+    return handleCategoryError(error, res, next);
   }
 }

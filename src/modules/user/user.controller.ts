@@ -7,33 +7,47 @@ import {
   removeFromWishlist,
 } from "./user.service.js";
 
-function getListingIdParam(value: string | string[]): string {
-  const listingId = Array.isArray(value) ? value[0] : value;
+class BadRequestError extends Error {
+  statusCode = 400;
+  code = "INVALID_LISTING_ID";
+}
+
+function getListingIdParam(value: unknown): string {
+  const raw = Array.isArray(value) ? value[0] : value;
+  const listingId = typeof raw === "string" ? raw.trim() : "";
 
   if (!listingId) {
-    throw new Error("Listing ID is required.");
+    throw new BadRequestError("Listing ID is required.");
   }
 
   return listingId;
 }
 
-export async function getMyProfile(req: Request, res: Response) {
-  const profile = await getUserProfile(req.user!.id);
+export async function getMyProfile(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    const profile = await getUserProfile(req.user!.id);
 
-  if (!profile) {
-    return res.status(404).json({
-      success: false,
-      error: {
-        code: "USER_NOT_FOUND",
-        message: "User profile not found",
-      },
+    if (!profile) {
+      return res.status(404).json({
+        success: false,
+        error: {
+          code: "USER_NOT_FOUND",
+          message: "User profile not found",
+        },
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      data: { user: profile },
     });
+  } catch (error) {
+    next(error);
   }
-
-  return res.status(200).json({
-    success: true,
-    data: { user: profile },
-  });
 }
 
 function isValidImageUrl(value: string): boolean {
@@ -41,7 +55,6 @@ function isValidImageUrl(value: string): boolean {
 
   try {
     const url = new URL(value);
-
     return ["http:", "https:"].includes(url.protocol) && Boolean(url.hostname);
   } catch {
     return false;
@@ -57,11 +70,8 @@ export async function updateMyProfile(
     const { name, phone, address, image } = req.body ?? {};
 
     const normalizedName = typeof name === "string" ? name.trim() : "";
-
     const normalizedPhone = typeof phone === "string" ? phone.trim() : "";
-
     const normalizedAddress = typeof address === "string" ? address.trim() : "";
-
     const normalizedImage = typeof image === "string" ? image.trim() : "";
 
     if (normalizedName.length < 2 || normalizedName.length > 60) {
@@ -159,10 +169,10 @@ export async function addToWishlistController(
   next: NextFunction,
 ) {
   try {
-    const result = await addToWishlist(
-  req.user!.id,
-  getListingIdParam(req.params.listingId),
-);
+    const listingId = getListingIdParam(
+      req.params.listingId ?? req.body?.listingId,
+    );
+    const result = await addToWishlist(req.user!.id, listingId);
 
     return res.status(200).json({
       success: true,
@@ -170,6 +180,12 @@ export async function addToWishlistController(
       error: null,
     });
   } catch (error) {
+    if (error instanceof BadRequestError) {
+      return res.status(error.statusCode).json({
+        success: false,
+        error: { code: error.code, message: error.message },
+      });
+    }
     next(error);
   }
 }
@@ -180,7 +196,8 @@ export async function removeFromWishlistController(
   next: NextFunction,
 ) {
   try {
-    const result = await removeFromWishlist(req.user!.id, getListingIdParam(req.params.listingId));
+    const listingId = getListingIdParam(req.params.listingId);
+    const result = await removeFromWishlist(req.user!.id, listingId);
 
     return res.status(200).json({
       success: true,
@@ -188,6 +205,12 @@ export async function removeFromWishlistController(
       error: null,
     });
   } catch (error) {
+    if (error instanceof BadRequestError) {
+      return res.status(error.statusCode).json({
+        success: false,
+        error: { code: error.code, message: error.message },
+      });
+    }
     next(error);
   }
 }

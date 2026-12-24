@@ -1,5 +1,11 @@
 import { z } from "zod";
 
+const categoryImage = z.string().trim().refine(
+  (value) => value === "" || z.string().url().safeParse(value).success,
+  "Image must be a valid URL",
+);
+const categoryDescription = z.string().trim().max(1000, "Description must be at most 1000 characters");
+
 export const createCategorySchema = z.object({
   body: z.object({
     slug: z
@@ -12,11 +18,9 @@ export const createCategorySchema = z.object({
       .trim()
       .min(2, "Name must be at least 2 characters")
       .max(100, "Name must be under 100 characters"),
-    image: z
-      .string()
-      .trim()
-      .min(1, "Image URL is required")
-      .url("Image must be a valid URL"),
+    description: categoryDescription.optional(),
+    image: categoryImage.optional(),
+    isActive: z.boolean().optional(),
   }),
 });
 
@@ -28,12 +32,8 @@ export const updateCategorySchema = z.object({
       .min(2, "Name must be at least 2 characters")
       .max(100, "Name must be under 100 characters")
       .optional(),
-    image: z
-      .string()
-      .trim()
-      .min(1, "Image URL")
-      .url("Image must be a valid URL")
-      .optional(),
+    description: categoryDescription.optional(),
+    image: categoryImage.optional(),
     isActive: z.boolean().optional(),
   }),
 });

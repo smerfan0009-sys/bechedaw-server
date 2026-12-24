@@ -4,6 +4,7 @@ export interface CategoryDoc {
   _id: ObjectId;
   slug: string;
   name: string;
+  description?: string;
   image: string;
   isActive: boolean;
   createdAt: Date;
@@ -12,11 +13,14 @@ export interface CategoryDoc {
 
 export interface CreateCategoryInput {
   name: string;
-  image: string;
+  description?: string;
+  image?: string;
+  isActive?: boolean;
 }
 
 export interface UpdateCategoryInput {
   name?: string;
+  description?: string;
   image?: string;
   isActive?: boolean;
 }

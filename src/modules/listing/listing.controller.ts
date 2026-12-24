@@ -219,23 +219,75 @@ export async function handleGetListing(
   try {
     const { listingId } = req.params as { listingId: string };
 
-    if (ObjectId.isValid(listingId)) {
-      const db = await connectDB();
-      const listings = db.collection<ListingDoc>("listings");
-      const _id = new ObjectId(listingId);
+    if (!ObjectId.isValid(listingId)) {
+      return next();
+    }
 
-      const existing = await listings.findOne(
-        { _id },
-        { projection: { sellerId: 1 } },
-      );
+    const db = await connectDB();
+    const listings = db.collection<ListingDoc>("listings");
+    const _id = new ObjectId(listingId);
 
-      const isAdmin = req.user?.role === "admin";
-      const isOwner =
-        !!req.user?.id && String(existing?.sellerId) === String(req.user.id);
+    const existing = await listings.findOne(
+      { _id },
+      {
+        projection: {
+          sellerId: 1,
+          status: 1,
+          isActive: 1,
+          title: 1,
+          price: 1,
+        },
+      },
+    );
 
-      if (existing && !isAdmin && !isOwner) {
-        await listings.updateOne({ _id }, { $inc: { views: 1 } });
-      }
+    if (!existing) {
+      return next();
+    }
+
+    const isAdmin = req.user?.role === "admin";
+    const isOwner =
+      !!req.user?.id && String(existing.sellerId) === String(req.user.id);
+
+    // Check if user has an active/pending order for this listing
+    // This allows buyers with orders for sold listings to see them in details
+    const user = req.user!;
+    let userHasOrder = false;
+    try {
+      const { ObjectId } = await import("mongodb");
+      const ordersCollection = db.collection("order");
+      const hasOrder = await ordersCollection.findOne({
+        listingId: _id,
+        $or: [
+          { buyerId: new ObjectId(user.id) },
+          { sellerId: new ObjectId(user.id) },
+        ],
+      });
+      userHasOrder = !!hasOrder;
+    } catch {
+      // If we can't check orders, continue with normal visibility
+    }
+
+    // A listing is considered "available" for wishlisting/ordering if:
+    // - status is "approved", OR
+    // - isActive is not false (listings start with status "pending" and isActive may be true)
+    const isListingAvailable =
+      existing.status === "approved" || existing.isActive !== false;
+
+    const canView =
+      isAdmin ||
+      isOwner ||
+      userHasOrder ||
+      isListingAvailable;
+
+    // If the user cannot view the listing, return 404
+    if (!canView) {
+      return sendError(res, 404, "LISTING_NOT_VISIBLE", "Listing not visible");
+    }
+
+    // Increment view count — skip if owner, admin, or buyer with order
+    // (seller's own views are also skipped since isOwner check above)
+    if (!isOwner && !isAdmin && !userHasOrder) {
+      await listings.updateOne({ _id }, { $inc: { views: 1 } });
     }
 
     const listing = await getListingById(listingId);

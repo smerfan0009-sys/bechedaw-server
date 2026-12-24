@@ -1,0 +1,12 @@
+Phase 1 Backend Plan — waiting for approval
+
+See plan.md for full details. Key changes:
+
+1. Create listing.guard.ts — reusable guard for wishlist/add/order/payment
+2. Update listing.validation.ts — whitelist fields for updateListing
+3. Fix handleGetListing — visibility + view count logic
+4. Strengthen payment.service.ts — idempotent callbacks, release on failure
+5. Add handleToggleWishlist endpoint to listing.controller.ts
+6. Add tests for every rule
+
+After Phase 1: run tests, report changed files, wait for approval before Phase 2.

@@ -2,6 +2,12 @@ import { ObjectId } from "mongodb";
 import { connectDB } from "../../config/db.js";
 import type { CategoryDoc, CreateCategoryInput, UpdateCategoryInput } from "./category.model.js";
 
+export class CategoryError extends Error {
+  constructor(public status: number, public code: string, message: string) {
+    super(message);
+  }
+}
+
 function getCategoryFilter(slug: string) {
   return { slug };
 }
@@ -13,15 +19,16 @@ export async function createCategory(slug: string, input: CreateCategoryInput) {
   // Check if category with same slug already exists
   const existing = await categories.findOne(getCategoryFilter(slug));
   if (existing) {
-    throw new Error(`Category with slug "${slug}" already exists`);
+    throw new CategoryError(409, "CATEGORY_EXISTS", "A category with this slug already exists.");
   }
 
   const now = new Date();
   const doc: Omit<CategoryDoc, "_id"> = {
     slug,
     name: input.name.trim(),
-    image: input.image.trim(),
-    isActive: true,
+    description: input.description?.trim() ?? "",
+    image: input.image?.trim() ?? "",
+    isActive: input.isActive ?? true,
     createdAt: now,
     updatedAt: now,
   };
@@ -58,6 +65,9 @@ export async function updateCategory(slug: string, input: UpdateCategoryInput) {
   if (input.name !== undefined) {
     updateData.name = input.name.trim();
   }
+  if (input.description !== undefined) {
+    updateData.description = input.description.trim();
+  }
   if (input.image !== undefined) {
     updateData.image = input.image.trim();
   }
@@ -72,7 +82,7 @@ export async function updateCategory(slug: string, input: UpdateCategoryInput) {
   );
 
   if (!result) {
-    throw new Error(`Category with slug "${slug}" not found`);
+    throw new CategoryError(404, "CATEGORY_NOT_FOUND", "Category not found");
   }
   return result;
 }
@@ -80,22 +90,22 @@ export async function updateCategory(slug: string, input: UpdateCategoryInput) {
 export async function softDeleteCategory(slug: string) {
   const db = await connectDB();
   const categories = db.collection<CategoryDoc>("categories");
+  const category = await categories.findOne(getCategoryFilter(slug));
+  if (!category) {
+    throw new CategoryError(404, "CATEGORY_NOT_FOUND", "Category not found");
+  }
 
   // Check for dependent listings
   const listingsCollection = db.collection<{
     categoryId: ObjectId;
   }>("listings");
   const dependentCount = await listingsCollection.countDocuments({
-    categoryId: new ObjectId(
-      (await categories.findOne(getCategoryFilter(slug))!)?._id.toString() || "",
-    ),
+    categoryId: category._id,
     isActive: true,
   });
 
   if (dependentCount > 0) {
-    throw new Error(
-      `Cannot delete category: ${dependentCount} active listing(s) depend on it`,
-    );
+    throw new CategoryError(409, "CATEGORY_IN_USE", `Cannot delete category: ${dependentCount} active listing(s) depend on it.`);
   }
 
   const result = await categories.findOneAndUpdate(
@@ -105,7 +115,7 @@ export async function softDeleteCategory(slug: string) {
   );
 
   if (!result) {
-    throw new Error(`Category with slug "${slug}" not found`);
+    throw new CategoryError(404, "CATEGORY_NOT_FOUND", "Category not found");
   }
   return result;
 }

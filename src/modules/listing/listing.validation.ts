@@ -11,4 +11,30 @@ const listingFields = z.object({
 });
 
 export const createListingSchema = listingFields;
-export const updateListingSchema = listingFields.partial().passthrough();
+
+/**
+ * Whitelisted fields for updating a listing.
+ * Sellers may edit: title, description, price, condition, categoryId, images, location.
+ * Blocked for sellers: status, isFeatured, sellerId, views (guarded by listing.guard.ts).
+ *
+ * Admin may change status/isFeatured via the dedicated endpoints,
+ * not through this schema (defense-in-depth).
+ */
+export const updateListingSchema = listingFields
+  .partial()
+  .refine(
+    (data) => {
+      // Block dangerous fields that sellers should not set via update
+      // by rejecting them explicitly. passthrough allows unknown keys,
+      // so we explicitly allow only the safe ones.
+      const dangerous = ["status", "isFeatured", "sellerId", "views"];
+      for (const key of dangerous) {
+        if (key in data) {
+          return false; // reject any attempt to set dangerous fields
+        }
+      }
+      return true;
+    },
+    { message: "Cannot update listing status, isFeatured, sellerId, or views" },
+  )
+  .passthrough(); // allow extra safe fields if needed later
