@@ -26,7 +26,7 @@ export function errorHandler(
   err: unknown,
   req: Request,
   res: Response,
-  next: NextFunction,
+  _next: NextFunction,
 ): void {
   let statusCode = 500;
   let code = "INTERNAL_SERVER_ERROR";
@@ -42,12 +42,15 @@ export function errorHandler(
   }
   // 2. Zod validation error (safe fallback if somehow not caught upstream)
   else if (err && typeof err === "object" && "issues" in err) {
-    const zodErr = err as { issues: unknown[]; name?: string };
+    const zodErr = err as {
+      issues?: Array<{ path?: Array<string | number>; message?: string }>;
+    };
+    statusCode = 400;
     code = "VALIDATION_ERROR";
     message = "Invalid request data";
-    details = zodErr.issues?.map((issue: any) => ({
-      path: issue.path.join("."),
-      message: issue.message,
+    details = zodErr.issues?.map((issue) => ({
+      path: Array.isArray(issue.path) ? issue.path.join(".") : "",
+      message: issue.message ?? "Invalid value",
     }));
   }
   // 3. MongoDB duplicate key (error code 11000)
@@ -57,10 +60,8 @@ export function errorHandler(
       statusCode = 409;
       code = "DUPLICATE_KEY";
       message = "Duplicate key error";
-      // Extract the duplicate path from errmsg for a better detail
       details = mongoErr.errmsg || "Duplicate key";
     } else if (mongoErr.code === 8000 || mongoErr.name === "MongoServerError") {
-      // MongoDB atlas/auth related, treat as internal
       statusCode = 500;
       code = "DATABASE_ERROR";
       message = "Database error";
@@ -94,7 +95,10 @@ export function errorHandler(
   // 6. Multer / payload size errors
   else if (err && typeof err === "object" && "code" in err) {
     const payloadErr = err as { code?: string; message?: string };
-    if (payloadErr.code === "LIMIT_FILE_SIZE" || payloadErr.code === "LIMIT_PART_COUNT") {
+    if (
+      payloadErr.code === "LIMIT_FILE_SIZE" ||
+      payloadErr.code === "LIMIT_PART_COUNT"
+    ) {
       statusCode = 413;
       code = "PAYLOAD_TOO_LARGE";
       message = "Request payload too large";
@@ -104,7 +108,10 @@ export function errorHandler(
   // Log the error safely (never expose stack in production)
   const logMessage = `[${req.method}] ${req.originalUrl} -> ${statusCode}: ${message} - ${String(err).substring(0, 200)}`;
   if (process.env.NODE_ENV !== "production") {
-    logger.error(logMessage, err instanceof Error ? err : new Error(String(err)));
+    logger.error(
+      logMessage,
+      err instanceof Error ? err : new Error(String(err)),
+    );
   } else {
     logger.error(logMessage);
   }
@@ -125,16 +132,13 @@ export function errorHandler(
  * 404 not-found handler for unmatched routes.
  * Must be mounted after all API routes.
  */
-export function notFoundHandler(
-  req: Request,
-  res: Response,
-): void {
+export function notFoundHandler(req: Request, res: Response): void {
   res.status(404).json({
     success: false,
     data: null,
     error: {
       code: "NOT_FOUND",
-      message: ` ${req.originalUrl} not found`,
+      message: `${req.method} ${req.originalUrl} not found`,
     },
   });
 }

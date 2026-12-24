@@ -1,13 +1,59 @@
 import type { NextFunction, Request, Response } from "express";
-import { sendSuccess } from "../../lib/api-response.js";
+
+import { sendSuccess, sendError } from "../../lib/api-response.js";
+import { ServiceError } from "../../lib/http-error.js";
+
 import { paymentService } from "./payment.service.js";
+
 import {
-  initiatePaymentSchema,
+  createStripeCheckoutSessionSchema,
   paymentIdParamsSchema,
 } from "./payment.validation.js";
 
 function getActor(req: Request) {
-  return { id: req.user!.id, role: req.user!.role };
+  if (!req.user) {
+    throw new ServiceError(401, "UNAUTHORIZED", "Authentication is required");
+  }
+
+  return {
+    id: req.user.id,
+    role: req.user.role,
+  };
+}
+
+function toRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function extractFromBodyOrQuery(
+  body: unknown,
+  query: unknown,
+  ...keys: string[]
+): string {
+  const bodyRecord = toRecord(body);
+  const queryRecord = toRecord(query);
+
+  for (const key of keys) {
+    const bodyValue = bodyRecord[key];
+
+    if (typeof bodyValue === "string" && bodyValue.trim()) {
+      return bodyValue.trim();
+    }
+
+    const queryValue = queryRecord[key];
+
+    if (typeof queryValue === "string" && queryValue.trim()) {
+      return queryValue.trim();
+    }
+  }
+
+  return "";
+}
+
+function isStripeSessionId(value: string) {
+  return /^cs_(test|live)_/.test(value);
 }
 
 export async function initiatePayment(
@@ -16,11 +62,13 @@ export async function initiatePayment(
   next: NextFunction,
 ) {
   try {
-    const input = initiatePaymentSchema.parse(req.body);
-    const result = await paymentService.initiatePayment(
+    const input = createStripeCheckoutSessionSchema.parse(req.body);
+
+    const result = await paymentService.createStripeCheckoutSession(
       getActor(req),
       input.orderId,
     );
+
     return sendSuccess(res, result, 201);
   } catch (error) {
     next(error);
@@ -34,6 +82,7 @@ export async function getMyPayments(
 ) {
   try {
     const result = await paymentService.getMyPayments(getActor(req));
+
     return sendSuccess(res, result);
   } catch (error) {
     next(error);
@@ -47,6 +96,7 @@ export async function getSellerPayments(
 ) {
   try {
     const result = await paymentService.getSellerPayments(getActor(req));
+
     return sendSuccess(res, result);
   } catch (error) {
     next(error);
@@ -60,6 +110,7 @@ export async function getAdminPayments(
 ) {
   try {
     const result = await paymentService.getAdminPayments(getActor(req));
+
     return sendSuccess(res, result);
   } catch (error) {
     next(error);
@@ -73,137 +124,211 @@ export async function getPaymentDetails(
 ) {
   try {
     const { id } = paymentIdParamsSchema.parse(req.params);
+
     const result = await paymentService.getPaymentDetails(getActor(req), id);
+
     return sendSuccess(res, result);
   } catch (error) {
     next(error);
   }
 }
 
-function extractFromBodyOrQuery<T>(body: unknown, query: unknown, key: string): string {
-  const record = body && typeof body === "object" && !Array.isArray(body)
-    ? (body as Record<string, unknown>)
-    : {};
-  const value = record[key];
-  if (typeof value === "string" && value.trim()) return value.trim();
-  const qRecord = query && typeof query === "object" && !Array.isArray(query)
-    ? (query as Record<string, unknown>)
-    : {};
-  const qValue = qRecord[key];
-  if (typeof qValue === "string" && qValue.trim()) return qValue.trim();
-  return "";
-}
-
+/**
+ * Stripe success return URL handler.
+ * The service retrieves the Checkout Session and reconciles
+ * the database if Stripe confirms that payment is complete.
+ */
 export async function handleSuccessCallback(
   req: Request,
   res: Response,
   next: NextFunction,
 ) {
-  try {
-    const transactionId = extractFromBodyOrQuery(req.body, (req as any).query, "tran_id");
-    const validationId = extractFromBodyOrQuery(req.body, (req as any).query, "val_id");
+  const sessionId = extractFromBodyOrQuery(
+    req.body,
+    req.query,
+    "session_id",
+    "transactionId",
+  );
 
-    if (!transactionId || !validationId) {
-      throw new Error(
-        "SSLCommerz callback missing tran_id and/or val_id. Body keys: " +
-          Object.keys(req.body ?? {}).join(", ") +
-          ", Query keys: " + Object.keys((req as any).query ?? {}).join(", "),
-      );
-    }
-
-    // Build merged payload so the service can find tran_id/val_id in either
-    // body or query params (SSLCommerz may send data in either format)
-    const mergedBody = {
-      ...(req.body ?? {}),
-      ...((req as any).query ?? {}),
-    };
-
-    const result = await paymentService.handleSuccessCallback(mergedBody);
-    return res.redirect(
-      303,
-      paymentService.getClientResultUrl("success", result.transactionId),
+  if (!sessionId) {
+    return sendError(
+      res,
+      400,
+      "MISSING_SESSION_ID",
+      "Stripe Checkout Session ID is required",
     );
+  }
+
+  if (!isStripeSessionId(sessionId)) {
+    return sendError(
+      res,
+      400,
+      "INVALID_SESSION_ID",
+      "Invalid Stripe Checkout Session ID",
+    );
+  }
+
+  try {
+    const result = await paymentService.getStripeSessionStatus(sessionId);
+
+    return sendSuccess(res, {
+      id: result.id,
+      status: result.status,
+      payment_status: result.payment_status,
+      amount_total: result.amount_total,
+      currency: result.currency,
+    });
   } catch (error) {
     next(error);
   }
 }
 
+/**
+ * Failure return URL handler.
+ */
 export async function handleFailureCallback(
   req: Request,
   res: Response,
   next: NextFunction,
 ) {
+  const sessionId = extractFromBodyOrQuery(
+    req.body,
+    req.query,
+    "session_id",
+    "transactionId",
+  );
+
+  if (!sessionId) {
+    return sendError(
+      res,
+      400,
+      "MISSING_SESSION_ID",
+      "Stripe Checkout Session ID is required",
+    );
+  }
+
+  if (!isStripeSessionId(sessionId)) {
+    return sendError(
+      res,
+      400,
+      "INVALID_SESSION_ID",
+      "Invalid Stripe Checkout Session ID",
+    );
+  }
+
   try {
-    // Extract transaction ID from body or query params (SSLCommerz may send
-    // callback data as form-encoded body or as query parameters)
-    const transactionId = extractFromBodyOrQuery(
-      req.body,
-      (req as any).query,
-      "tran_id",
-    );
+    const result = await paymentService.getStripeSessionStatus(sessionId);
 
-    if (!transactionId) {
-      throw new Error(
-        "SSLCommerz failure/cancel callback missing tran_id. Body keys: " +
-          Object.keys(req.body ?? {}).join(", ") +
-          ", Query keys: " + Object.keys((req as any).query ?? {}).join(", "),
-      );
-    }
-
-    // Build a merged payload so the service can find tran_id
-    const mergedBody = {
-      ...(req.body ?? {}),
-      ...((req as any).query ?? {}),
-    };
-
-    const result = await paymentService.handleFailureOrCancelCallback(
-      mergedBody,
-    );
-    return res.redirect(
-      303,
-      paymentService.getClientResultUrl(
-        result.status === "paid" ? "success" : result.status,
-        result.transactionId,
-      ),
-    );
+    return sendSuccess(res, {
+      id: result.id,
+      status: result.status,
+      payment_status: result.payment_status,
+    });
   } catch (error) {
     next(error);
   }
 }
 
-export async function handleIpnCallback(
+/**
+ * Cancel return URL handler.
+ * This checks the Checkout Session state; it does not issue a refund
+ * or mark a payment as failed merely because the customer returned here.
+ */
+export async function handleCancelCallback(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  const sessionId = extractFromBodyOrQuery(
+    req.body,
+    req.query,
+    "session_id",
+    "transactionId",
+  );
+
+  if (!sessionId) {
+    return sendError(
+      res,
+      400,
+      "MISSING_SESSION_ID",
+      "Stripe Checkout Session ID is required",
+    );
+  }
+
+  if (!isStripeSessionId(sessionId)) {
+    return sendError(
+      res,
+      400,
+      "INVALID_SESSION_ID",
+      "Invalid Stripe Checkout Session ID",
+    );
+  }
+
+  try {
+    const result = await paymentService.getStripeSessionStatus(sessionId);
+
+    return sendSuccess(res, {
+      id: result.id,
+      status: result.status,
+      payment_status: result.payment_status,
+      already_cancelled: result.status === "expired",
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+/**
+ * Stripe webhook handler.
+ * Requires the original raw request body.
+ */
+export async function handleWebhook(
   req: Request,
   res: Response,
   next: NextFunction,
 ) {
   try {
-    // Extract transaction ID from body or query params
-    const transactionId = extractFromBodyOrQuery(
-      req.body,
-      (req as any).query,
-      "tran_id",
-    );
+    const signature = req.get("stripe-signature");
 
-    if (!transactionId) {
-      throw new Error(
-        "SSLCommerz IPN callback missing tran_id. Body keys: " +
-          Object.keys(req.body ?? {}).join(", ") +
-          ", Query keys: " + Object.keys((req as any).query ?? {}).join(", "),
+    if (!signature) {
+      return sendError(
+        res,
+        400,
+        "MISSING_SIGNATURE",
+        "Stripe signature header is missing",
       );
     }
 
-    // Build a merged payload so the service can find tran_id
-    const mergedBody = {
-      ...(req.body ?? {}),
-      ...((req as any).query ?? {}),
-    };
+    const rawBody = (req as Request & { rawBody?: Buffer }).rawBody;
 
-    const result = await paymentService.handleIpn(mergedBody);
-    return sendSuccess(res, {
-      received: true,
-      transactionId: result.transactionId,
-    });
+    if (!Buffer.isBuffer(rawBody)) {
+      return sendError(
+        res,
+        400,
+        "MISSING_RAW_BODY",
+        "Raw request body is not available for webhook verification",
+      );
+    }
+
+    const result = await paymentService.processStripeWebhookEvent(
+      rawBody,
+      signature,
+    );
+
+    return sendSuccess(res, result);
   } catch (error) {
+    if (
+      error instanceof ServiceError &&
+      error.code === "INVALID_WEBHOOK_SIGNATURE"
+    ) {
+      return sendError(
+        res,
+        400,
+        "INVALID_WEBHOOK_SIGNATURE",
+        "Invalid Stripe webhook signature",
+      );
+    }
+
     next(error);
   }
 }

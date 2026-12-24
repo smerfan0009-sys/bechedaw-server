@@ -2,7 +2,7 @@ import type { ObjectId } from "mongodb";
 
 export const PAYMENT_STATUSES = ["pending", "paid", "failed", "refunded"] as const;
 export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
-export type PaymentMethod = "sslcommerz";
+export type PaymentMethod = "stripe";
 
 export interface PaymentDoc {
   _id: ObjectId;
@@ -17,6 +17,9 @@ export interface PaymentDoc {
   gatewayResponse: Record<string, unknown>;
   valId?: string;
   bankTranId?: string;
+  /** Stripe-specific fields */
+  stripeCheckoutSessionId?: string;
+  stripePaymentIntentId?: string;
   createdAt: Date;
   updatedAt: Date;
   /** Refund tracking fields - set when refund is initiated, cleared when provider confirms */

@@ -22,18 +22,18 @@ app.all("/api/auth/*splat", async (req, res, next) => {
   }
 });
 
-// 3. Body parsers
-app.use(express.json());
+// 3. Body parsers — capture rawBody via verify without consuming the stream
+//    for Stripe webhook signature verification.
+app.use(
+  express.json({
+    verify: (req, _res, buf) => {
+      (req as express.Request & { rawBody?: Buffer }).rawBody = buf;
+    },
+  }),
+);
 app.use(express.urlencoded({ extended: true }));
 
 // 4. Rate limiting — general baseline: 120 requests per minute for all /api/* routes
-// Specific endpoint rate limiters are applied in individual route files
-// (payment.routes.ts, ai.routes.ts, listing.routes.ts) and will stack with this
-// general limiter. Since the specific limiters are stricter, they serve as the
-// effective limit for those endpoints (e.g., 10/15min for payment init, 20/min for AI).
-// SSLCommerz callbacks (success/fail/cancel/ipn) are NOT rate-limited so gateway
-// notifications always get through; they are defined in payment.routes.ts and mounted
-// via app.use("/api", routes) without an intervening rate limiter.
 app.use("/api", generalApiRateLimiter);
 
 // 5. Health check

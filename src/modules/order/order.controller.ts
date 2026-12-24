@@ -28,9 +28,9 @@ export async function createOrder(
   next: NextFunction,
 ) {
   try {
-    const { listingId, shippingAddress } = req.body as {
-      listingId: string;
-      shippingAddress: Record<string, unknown>;
+    const { listingId, shippingAddress } = (req.body ?? {}) as {
+      listingId?: string;
+      shippingAddress?: Record<string, unknown>;
     };
 
     if (!listingId) {
@@ -48,7 +48,7 @@ export async function createOrder(
         role: req.user!.role,
       },
       parseObjectId(listingId, "listing ID"),
-      shippingAddress,
+      shippingAddress ?? {},
     );
 
     return sendSuccess(res, order, 201);

@@ -1,4 +1,5 @@
 import type { ClientSession, Db, ObjectId } from "mongodb";
+
 import type { PaymentDoc, PaymentStatus } from "./payment.model.js";
 
 export class PaymentRepository {
@@ -13,8 +14,15 @@ export class PaymentRepository {
   }
 
   async findByTransactionId(transactionId: string, session?: ClientSession) {
+    return this.payments.findOne({ transactionId }, session ? { session } : {});
+  }
+
+  async findByStripeCheckoutSessionId(
+    sessionId: string,
+    session?: ClientSession,
+  ) {
     return this.payments.findOne(
-      { transactionId },
+      { stripeCheckoutSessionId: sessionId },
       session ? { session } : {},
     );
   }
@@ -26,7 +34,10 @@ export class PaymentRepository {
   ) {
     return this.payments.findOne(
       { orderId, status },
-      { sort: { createdAt: -1 }, ...(session ? { session } : {}) },
+      {
+        sort: { createdAt: -1 },
+        ...(session ? { session } : {}),
+      },
     );
   }
 
@@ -37,8 +48,17 @@ export class PaymentRepository {
     session?: ClientSession,
   ) {
     return this.payments.updateOne(
-      { transactionId, status: { $in: ["pending", "failed"] } },
-      { $set: { ...fields, status, updatedAt: new Date() } },
+      {
+        $or: [{ transactionId }, { stripeCheckoutSessionId: transactionId }],
+        status: { $in: ["pending", "failed"] },
+      },
+      {
+        $set: {
+          ...fields,
+          status,
+          updatedAt: new Date(),
+        },
+      },
       session ? { session } : {},
     );
   }
@@ -50,10 +70,67 @@ export class PaymentRepository {
     session?: ClientSession,
   ) {
     return this.payments.updateOne(
-      { transactionId, status: "pending" },
-      { $set: { ...fields, status, updatedAt: new Date() } },
+      {
+        $or: [{ transactionId }, { stripeCheckoutSessionId: transactionId }],
+        status: "pending",
+      },
+      {
+        $set: {
+          ...fields,
+          status,
+          updatedAt: new Date(),
+        },
+      },
       session ? { session } : {},
     );
+  }
+
+  async updatePendingByOrderId(orderId: ObjectId, fields: Partial<PaymentDoc>) {
+    return this.payments.updateOne(
+      {
+        orderId,
+        status: "pending",
+      },
+      {
+        $set: {
+          ...fields,
+          status: "failed",
+          updatedAt: new Date(),
+        },
+      },
+      {
+        sort: { createdAt: -1 },
+      },
+    );
+  }
+
+  async updateByStripePaymentIntentId(
+    paymentIntentId: string,
+    status: PaymentStatus,
+    fields: Partial<PaymentDoc>,
+    allowedStatuses: PaymentStatus[],
+    session?: ClientSession,
+  ) {
+    return this.payments.updateOne(
+      {
+        stripePaymentIntentId: paymentIntentId,
+        status: { $in: allowedStatuses },
+      },
+      {
+        $set: {
+          ...fields,
+          status,
+          updatedAt: new Date(),
+        },
+      },
+      session ? { session } : {},
+    );
+  }
+
+  async findByStripePaymentIntentId(paymentIntentId: string) {
+    return this.payments.findOne({
+      stripePaymentIntentId: paymentIntentId,
+    });
   }
 
   async findById(id: ObjectId) {
@@ -82,5 +159,17 @@ export class PaymentRepository {
       .sort({ createdAt: -1 })
       .limit(limit)
       .toArray();
+  }
+
+  async countBuyerPayments(buyerId: ObjectId) {
+    return this.payments.countDocuments({ buyerId });
+  }
+
+  async countSellerPayments(sellerId: ObjectId) {
+    return this.payments.countDocuments({ sellerId });
+  }
+
+  async countAllPayments() {
+    return this.payments.countDocuments({});
   }
 }

@@ -11,6 +11,9 @@ const rawOrigins = [
 
 const allowedOrigins = new Set(rawOrigins.map(normalizeOrigin).filter(Boolean));
 
+// Payment callbacks may post back with Origin: "null" for cross-origin requests.
+const paymentGatewayOrigins = new Set(["null"]);
+
 export const corsMiddleware = cors({
   origin: (origin, callback) => {
     if (!origin) {
@@ -19,7 +22,10 @@ export const corsMiddleware = cors({
     }
 
     const normalized = normalizeOrigin(origin);
-    if (allowedOrigins.has(normalized)) {
+    if (
+      allowedOrigins.has(normalized) ||
+      paymentGatewayOrigins.has(normalized)
+    ) {
       callback(null, true);
     } else {
       callback(new Error(`Not allowed by CORS: ${origin}`));

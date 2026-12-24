@@ -20,10 +20,9 @@ const envSchema = z.object({
   GOOGLE_CLIENT_ID: z.string().min(1, "GOOGLE_CLIENT_ID is required"),
   GOOGLE_CLIENT_SECRET: z.string().min(1, "GOOGLE_CLIENT_SECRET is required"),
   IMGBB_API_KEY: z.string().min(1, "IMGBB_API_KEY is required"),
-  // Optional until SSLCommerz Sandbox credentials are configured.
-  SSLCOMMERZ_STORE_ID: z.string().optional(),
-  SSLCOMMERZ_STORE_PASSWORD: z.string().optional(),
-  SSLCOMMERZ_IS_LIVE: z.enum(["true", "false"]).default("false"),
+  // Stripe configuration
+  STRIPE_SECRET_KEY: z.string().min(1, "STRIPE_SECRET_KEY is required"),
+  STRIPE_WEBHOOK_SECRET: z.string().min(1, "STRIPE_WEBHOOK_SECRET is required"),
 });
 
 export const env = envSchema.parse(process.env);

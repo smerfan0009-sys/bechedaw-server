@@ -109,7 +109,11 @@ export class SellerApplicationService {
 
     await notificationService.notifySellerApplicationSubmitted(
       actor.id,
-      { _id: result.insertedId, businessName: doc.businessName, status: "pending" },
+      {
+        _id: result.insertedId,
+        businessName: doc.businessName,
+        status: "pending",
+      },
       actor.name,
     );
 
@@ -125,62 +129,119 @@ export class SellerApplicationService {
       .toArray();
   }
 
-  async listApplications(status?: ApplicationStatus) {
-    const db = await connectDB();
-    const filter = status ? { status } : {};
 
-    return db
-      .collection<SellerApplicationDoc>("sellerApplications")
-      .aggregate([
-        { $match: filter },
-        { $sort: { createdAt: -1 } },
-        {
-          $addFields: {
-            userObjectId: {
-              $cond: [
-                {
-                  $regexMatch: { input: "$userId", regex: /^[0-9a-fA-F]{24}$/ },
-                },
-                { $toObjectId: "$userId" },
-                null,
-              ],
-            },
-          },
-        },
-        {
-          $lookup: {
-            from: "user",
-            let: { uidStr: "$userId", uidObj: "$userObjectId" },
-            pipeline: [
+async listApplications(status?: ApplicationStatus) {
+  const db = await connectDB();
+  const filter = status ? { status } : {};
+
+  return db
+    .collection<SellerApplicationDoc>("sellerApplications")
+    .aggregate([
+      { $match: filter },
+      { $sort: { createdAt: -1 } },
+      {
+        $addFields: {
+          userObjectId: {
+            $cond: [
               {
-                $match: {
-                  $expr: {
-                    $or: [
-                      { $eq: ["$id", "$$uidStr"] },
-                      { $eq: [{ $toString: "$_id" }, "$$uidStr"] },
-                      { $eq: ["$_id", "$$uidObj"] },
-                    ],
-                  },
+                $regexMatch: {
+                  input: "$userId",
+                  regex: /^[0-9a-fA-F]{24}$/,
                 },
               },
-              {
-                $project: {
-                  name: 1,
-                  email: 1,
-                  role: 1,
-                  sellerStatus: 1,
-                  isBanned: 1,
-                },
-              },
+              { $toObjectId: "$userId" },
+              null,
             ],
-            as: "applicant",
           },
         },
-        { $unwind: { path: "$applicant", preserveNullAndEmptyArrays: true } },
-        { $project: { userObjectId: 0 } },
-      ])
-      .toArray();
-  }
+      },
+      {
+        $lookup: {
+          from: "user",
+          let: {
+            uidStr: "$userId",
+            uidObj: "$userObjectId",
+          },
+          pipeline: [
+            {
+              $match: {
+                $expr: {
+                  $or: [
+                    { $eq: ["$id", "$$uidStr"] },
+                    { $eq: [{ $toString: "$_id" }, "$$uidStr"] },
+                    { $eq: ["$_id", "$$uidObj"] },
+                  ],
+                },
+              },
+            },
+            {
+              $project: {
+                name: 1,
+                email: 1,
+                role: 1,
+                sellerStatus: 1,
+                isBanned: 1,
+              },
+            },
+          ],
+          as: "applicant",
+        },
+      },
+      {
+        $unwind: {
+          path: "$applicant",
+          preserveNullAndEmptyArrays: true,
+        },
+      },
+
+      // Resolve reviewer/admin name
+      {
+        $lookup: {
+          from: "user",
+          let: {
+            reviewerId: { $ifNull: ["$reviewedBy", ""] },
+          },
+          pipeline: [
+            {
+              $match: {
+                $expr: {
+                  $or: [
+                    { $eq: ["$id", "$$reviewerId"] },
+                    {
+                      $eq: [
+                        { $toString: "$_id" },
+                        "$$reviewerId",
+                      ],
+                    },
+                  ],
+                },
+              },
+            },
+            {
+              $project: {
+                _id: 0,
+                name: 1,
+              },
+            },
+            { $limit: 1 },
+          ],
+          as: "reviewer",
+        },
+      },
+      {
+        $unwind: {
+          path: "$reviewer",
+          preserveNullAndEmptyArrays: true,
+        },
+      },
+      {
+        $project: {
+          userObjectId: 0,
+        },
+      },
+    ])
+    .toArray();
+}
 
   async approveApplication(applicationId: string, admin: AuthContextUser) {
     const appObjectId = parseObjectId(applicationId, "application ID");

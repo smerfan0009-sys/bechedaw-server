@@ -9,3 +9,7 @@ export const initiatePaymentSchema = z.object({
 export const paymentIdParamsSchema = z.object({
   id: objectIdSchema,
 });
+
+export const createStripeCheckoutSessionSchema = z.object({
+  orderId: objectIdSchema,
+});

@@ -63,7 +63,7 @@ export function rateLimit(config: RateLimitConfig) {
     res: Response,
     next: NextFunction,
   ): void {
-    // Allow skipping (e.g., health checks, SSLCommerz callbacks)
+    // Allow skipping (e.g., health checks, payment webhook re-delivery)
     if (skip && skip(req)) {
       return next();
     }
@@ -221,6 +221,7 @@ export const generalApiRateLimiter = rateLimit({
       url.startsWith("/api/payments/success") ||
       url.startsWith("/api/payments/fail") ||
       url.startsWith("/api/payments/cancel") ||
+      url.startsWith("/api/payments/stripe/webhook") ||
       url.startsWith("/api/payments/ipn")
     );
   },
