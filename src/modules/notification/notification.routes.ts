@@ -5,6 +5,7 @@ import {
   getUnreadNotificationCount,
   markNotificationAsRead,
   markAllNotificationsAsRead,
+  deleteNotification,
 } from "./notification.controller.js";
 import {
   listNotificationsQuerySchema,
@@ -25,6 +26,8 @@ router.get(
 router.get("/unread-count", getUnreadNotificationCount);
 
 router.patch("/read-all", markAllNotificationsAsRead);
+
+router.delete("/:id", deleteNotification);
 
 router.patch(
   "/:id/read",

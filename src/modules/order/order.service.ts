@@ -204,6 +204,16 @@ export class OrderService {
       shippingAddress,
     );
 
+    // Notify seller that a new order has been placed
+    await notificationService.notifyOrderPlaced({
+      _id: orderId,
+      buyerId,
+      sellerId,
+      amount,
+      status: "pending",
+      paymentStatus: "unpaid",
+    });
+
     return { orderId, amount };
   }
 

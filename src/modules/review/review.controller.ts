@@ -2,6 +2,56 @@ import type { NextFunction, Request, Response } from "express";
 import { sendSuccess } from "../../lib/api-response.js";
 import { reviewService } from "./review.service.js";
 
+export async function getAdminReviews(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    const page = Number(req.query.page ?? 1);
+    const limit = Number(req.query.limit ?? 10);
+
+    const search = typeof req.query.search === "string" ? req.query.search : "";
+
+    const result = await reviewService.getAdminReviews({
+      page,
+      limit,
+      search,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data: result.reviews,
+      meta: result.meta,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function deleteAdminReview(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    const reviewId = req.params.id;
+
+    if (typeof reviewId !== "string") {
+      throw new Error("Invalid review ID parameter");
+    }
+
+    const result = await reviewService.deleteAdminReview(reviewId);
+
+    return res.status(200).json({
+      success: true,
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
 export async function createReview(
   req: Request,
   res: Response,

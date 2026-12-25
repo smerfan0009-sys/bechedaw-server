@@ -111,6 +111,11 @@ export class NotificationService {
     return repository.markAllRead(userId);
   }
 
+  async deleteNotification(userId: string, notificationId: string): Promise<boolean> {
+    const repository = await this.repo();
+    return repository.deleteByUser(notificationId, userId);
+  }
+
   async notifySellerApplicationSubmitted(
     userId: string,
     application: BusinessEventActor,

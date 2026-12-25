@@ -1,8 +1,8 @@
-import type { RequestHandler } from "express";
+import type { RequestHandler, Response } from "express";
 import type { ZodType } from "zod";
 
 function sendValidationError(
-  res: import("express").Response,
+  res: Response,
   result: { error: { flatten: () => unknown } },
 ) {
   res.status(400).json({
@@ -39,7 +39,13 @@ export function validateQuery(schema: ZodType): RequestHandler {
       return;
     }
 
-    req.query = result.data as typeof req.query;
+    Object.defineProperty(req, "query", {
+      value: result.data,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+
     next();
   };
 }

@@ -81,3 +81,24 @@ export async function markAllNotificationsAsRead(
     next(error);
   }
 }
+
+export async function deleteNotification(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    if (!req.user) {
+      return sendError(res, 401, "UNAUTHORIZED", "Authentication required");
+    }
+
+    const id = (req.params as { id: string }).id;
+    const deleted = await notificationService.deleteNotification(req.user.id, id);
+    if (!deleted) {
+      return sendError(res, 404, "NOTIFICATION_NOT_FOUND", "Notification not found");
+    }
+    return sendSuccess(res, { deleted });
+  } catch (error) {
+    next(error);
+  }
+}

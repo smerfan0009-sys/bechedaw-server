@@ -137,4 +137,17 @@ export class NotificationRepository {
     );
     return result.modifiedCount;
   }
+
+  async deleteByUser(id: string, userId: string): Promise<boolean> {
+    const objectId = parseObjectId(id, "notification ID");
+    if (!objectId) {
+      return false;
+    }
+
+    const result = await this.notifications.deleteOne({
+      _id: objectId,
+      userId,
+    });
+    return result.deletedCount > 0;
+  }
 }

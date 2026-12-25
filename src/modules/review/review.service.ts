@@ -96,7 +96,6 @@ export class ReviewService {
 
       return createdReview;
     } catch (error) {
-      // MongoDB duplicate key protection
       if (
         typeof error === "object" &&
         error !== null &&
@@ -170,6 +169,68 @@ export class ReviewService {
     }
 
     return review;
+  }
+
+  async getAdminReviews(input: {
+    page: number;
+    limit: number;
+    search?: string;
+  }) {
+    const page =
+      Number.isInteger(input.page) && input.page > 0 ? input.page : 1;
+
+    const limit =
+      Number.isInteger(input.limit) && input.limit > 0
+        ? Math.min(input.limit, 100)
+        : 10;
+
+    const search = (input.search ?? "").trim().slice(0, 100);
+
+    const db = await connectDB();
+    const repository = new ReviewRepository(db);
+
+    const result = await repository.findAllForAdmin({
+      page,
+      limit,
+      search,
+    });
+
+    const meta = {
+      page,
+      limit,
+      total: result.total,
+      pages: Math.max(1, Math.ceil(result.total / limit)),
+    };
+
+    return {
+      reviews: result.reviews,
+      meta,
+    };
+  }
+
+  async deleteAdminReview(reviewId: string) {
+    const id = parseObjectId(reviewId, "review ID");
+
+    const db = await connectDB();
+    const repository = new ReviewRepository(db);
+
+    const existingReview = await repository.findById(id);
+
+    if (!existingReview) {
+      throw new ServiceError(404, "REVIEW_NOT_FOUND", "Review not found");
+    }
+
+    const deleted = await repository.deleteById(id);
+
+    if (!deleted) {
+      throw new ServiceError(
+        500,
+        "REVIEW_DELETE_FAILED",
+        "Failed to delete review",
+      );
+    }
+
+    return { _id: reviewId };
   }
 }
 

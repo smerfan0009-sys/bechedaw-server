@@ -5,6 +5,7 @@ import { env } from "../../config/env.js";
 import { ServiceError } from "../../lib/http-error.js";
 import { connectDB } from "../../config/db.js";
 import { PaymentRepository } from "./payment.repository.js";
+import { notificationService } from "../notification/notification.service.js";
 
 import type {
   PaymentActor,
@@ -321,7 +322,22 @@ async function completeCheckoutSession(stripeSession: Stripe.Checkout.Session) {
 
   const updatedOrder = await orders.findOne({
     _id: orderObjectId,
-  });
+  }) as OrderDocument | null;
+
+  // Notify buyer and seller of successful payment (only if order exists)
+  if (updatedOrder) {
+    await notificationService.notifyPaymentStatusUpdated(
+      {
+        _id: updatedOrder._id,
+        buyerId: updatedOrder.buyerId,
+        sellerId: updatedOrder.sellerId,
+        amount: updatedOrder.amount,
+        status: updatedOrder.status,
+        paymentStatus: updatedOrder.paymentStatus,
+      },
+      updatedOrder.paymentStatus,
+    );
+  }
 
   return {
     status: "paid",
