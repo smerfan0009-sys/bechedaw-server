@@ -24,6 +24,11 @@ function createAuth(db: Awaited<ReturnType<typeof connectDB>>) {
       google: {
         clientId: env.GOOGLE_CLIENT_ID,
         clientSecret: env.GOOGLE_CLIENT_SECRET,
+        profile(profile: { picture: string }) {
+          return {
+            image: profile.picture,
+          };
+        },
       },
     },
     advanced: {
@@ -62,6 +67,11 @@ function createAuth(db: Awaited<ReturnType<typeof connectDB>>) {
           type: "string",
           required: false,
           input: true,
+        },
+        image: {
+          type: "string",
+          required: false,
+          input: false,
         },
       },
     },
