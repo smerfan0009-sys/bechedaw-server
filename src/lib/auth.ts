@@ -1,9 +1,8 @@
 import { betterAuth } from "better-auth";
 import { mongodbAdapter } from "better-auth/adapters/mongodb";
 import { jwt } from "better-auth/plugins";
-import { connectDB } from "../config/db";
-import { env } from "../config/env";
-
+import { connectDB } from "../config/db.js";
+import { env } from "../config/env.js";
 const isProd = process.env.NODE_ENV === "production";
 const clientOrigin = env.CLIENT_URL.replace(/\/+$/, "");
 const baseUrl = env.BETTER_AUTH_URL.replace(/\/+$/, "");

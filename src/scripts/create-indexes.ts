@@ -1,7 +1,7 @@
 import dotenv from "dotenv";
 dotenv.config({ path: ".env" });
 
-import { connectDB, clientPromise } from "../config/db";
+import { connectDB, clientPromise } from "../config/db.js";
 
 async function createIndexes() {
   try {

@@ -1,4 +1,5 @@
 {
+  "type": "module",
   "dependencies": {
     "@better-auth/mongo-adapter": "^1.7.30",
     "@types/node": "^26.6.12",
@@ -23,7 +24,7 @@
   },
   "scripts": {
     "dev": "nodemon --watch src --ext ts,json --exec tsx src/server.ts",
-    "build": "node -e \"console.log('Node types:', require.resolve('@types/node/package.json'))\" && tsc",
+    "build": "tsc",
     "start": "node dist/server.js",
     "seed:admin": "tsx src/scripts/seed-admin.ts",
     "db:indexes": "tsx src/scripts/create-indexes.ts"

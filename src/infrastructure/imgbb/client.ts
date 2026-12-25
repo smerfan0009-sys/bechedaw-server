@@ -1,5 +1,5 @@
-import { env } from "../../config/env";
-import { ImgBBApiRawResponse, ImgBBImageResponse } from "./types";
+import { env } from "../../config/env.js";
+import type { ImgBBApiRawResponse, ImgBBImageResponse } from "./types.js";
 
 export class ImgBBClient {
   private readonly apiKey: string;
