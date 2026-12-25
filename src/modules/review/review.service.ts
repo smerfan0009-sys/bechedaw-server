@@ -1,8 +1,12 @@
 import { ObjectId } from "mongodb";
+
 import { connectDB } from "../../config/db.js";
 import { ServiceError } from "../../lib/http-error.js";
+
 import type { CreateReviewInput, ReviewDoc } from "./review.model.js";
+
 import { ReviewRepository } from "./review.repository.js";
+
 import { notificationService } from "../notification/notification.service.js";
 
 function parseObjectId(value: string, label: string): ObjectId {
@@ -113,8 +117,38 @@ export class ReviewService {
     }
   }
 
+  // Public: Homepage testimonials.
+  async getPublicReviews(input: { page: number; limit: number }) {
+    const page =
+      Number.isInteger(input.page) && input.page > 0 ? input.page : 1;
+
+    const limit =
+      Number.isInteger(input.limit) && input.limit > 0
+        ? Math.min(input.limit, 20)
+        : 6;
+
+    const db = await connectDB();
+    const repository = new ReviewRepository(db);
+
+    const result = await repository.findAllPublic({
+      page,
+      limit,
+    });
+
+    return {
+      reviews: result.reviews,
+      meta: {
+        page,
+        limit,
+        total: result.total,
+        pages: Math.ceil(result.total / limit),
+      },
+    };
+  }
+
   async getMyReviews(userId: string) {
     const reviewerId = parseObjectId(userId, "user ID");
+
     const db = await connectDB();
     const repository = new ReviewRepository(db);
 
@@ -128,6 +162,7 @@ export class ReviewService {
 
   async getOrderReview(userId: string, orderId: string) {
     const reviewerId = parseObjectId(userId, "user ID");
+
     const parsedOrderId = parseObjectId(orderId, "order ID");
 
     const db = await connectDB();
@@ -230,7 +265,9 @@ export class ReviewService {
       );
     }
 
-    return { _id: reviewId };
+    return {
+      _id: reviewId,
+    };
   }
 }
 

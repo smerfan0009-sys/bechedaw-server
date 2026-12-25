@@ -1,7 +1,35 @@
 import type { NextFunction, Request, Response } from "express";
+
 import { sendSuccess } from "../../lib/api-response.js";
+
 import { reviewService } from "./review.service.js";
 
+// Public: Homepage testimonials.
+export async function getPublicReviews(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    const page = Number(req.query.page ?? 1);
+    const limit = Number(req.query.limit ?? 6);
+
+    const result = await reviewService.getPublicReviews({
+      page,
+      limit,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data: result.reviews,
+      meta: result.meta,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+// Admin: Get reviews.
 export async function getAdminReviews(
   req: Request,
   res: Response,
@@ -29,6 +57,7 @@ export async function getAdminReviews(
   }
 }
 
+// Admin: Delete review.
 export async function deleteAdminReview(
   req: Request,
   res: Response,
@@ -52,6 +81,7 @@ export async function deleteAdminReview(
   }
 }
 
+// Authenticated: Create review.
 export async function createReview(
   req: Request,
   res: Response,
@@ -66,6 +96,7 @@ export async function createReview(
   }
 }
 
+// Authenticated: Get current user's reviews.
 export async function getMyReviews(
   req: Request,
   res: Response,
@@ -80,6 +111,7 @@ export async function getMyReviews(
   }
 }
 
+// Authenticated: Get review for an order.
 export async function getOrderReview(
   req: Request,
   res: Response,
@@ -100,6 +132,7 @@ export async function getOrderReview(
   }
 }
 
+// Authenticated: Get a review by ID.
 export async function getReviewById(
   req: Request,
   res: Response,
