@@ -22,6 +22,12 @@ import { paymentRouter } from "../modules/payment/payment.routes.js";
 const router = Router();
 
 // ============================================================
+// PUBLIC ROUTES (No authentication required)
+// ============================================================
+
+router.use("/categories", categoryRouter);
+
+// ============================================================
 // AUTHENTICATED USER
 // ============================================================
 
@@ -518,7 +524,6 @@ router.use("/orders", orderRouter);
 router.use("/reviews", reviewRouter);
 router.use("/payments", paymentRouter);
 router.use("/listings", listingRouter);
-router.use("/categories", categoryRouter);
 router.use("/analytics", analyticsRouter);
 
 router.use("/seller-applications", sellerApplicationRouter);
