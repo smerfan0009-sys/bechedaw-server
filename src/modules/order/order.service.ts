@@ -6,7 +6,6 @@ import { ServiceError } from "../../lib/http-error.js";
 import type { OrderActor, OrderStatus } from "./order.model.js";
 import { OrderRepository } from "./order.repository.js";
 import { notificationService } from "../notification/notification.service.js";
-import { paymentService } from "../payment/payment.service.js";
 
 function parseObjectId(value: string, label: string): ObjectId {
   if (!ObjectId.isValid(value)) {
@@ -232,11 +231,57 @@ export class OrderService {
 
   async shipOrder(actor: OrderActor, id: string) {
     requireSeller(actor);
+    const orderId = parseObjectId(id, "order ID");
+    const sellerId = parseObjectId(actor.id, "seller ID");
+    const db = await connectDB();
+    const repository = new OrderRepository(db);
+    const order = await repository.findByIdForOwner(orderId, sellerId);
+
+    if (!order || order.sellerId.toString() !== sellerId.toString()) {
+      throw new ServiceError(404, "ORDER_NOT_FOUND", "Order not found");
+    }
+    if (order.paymentStatus !== "paid") {
+      throw new ServiceError(
+        409,
+        "PAYMENT_REQUIRED",
+        "Order can only be shipped after payment is confirmed",
+      );
+    }
+    if (order.status !== "confirmed") {
+      throw new ServiceError(
+        409,
+        "INVALID_STATUS_TRANSITION",
+        "Order must be confirmed before it can be shipped",
+      );
+    }
     return this.changeStatus(actor, id, "sellerId", "confirmed", "shipped");
   }
 
   async deliverOrder(actor: OrderActor, id: string) {
     requireBuyer(actor);
+    const orderId = parseObjectId(id, "order ID");
+    const buyerId = parseObjectId(actor.id, "user ID");
+    const db = await connectDB();
+    const repository = new OrderRepository(db);
+    const order = await repository.findByIdForOwner(orderId, buyerId);
+
+    if (!order || order.buyerId.toString() !== buyerId.toString()) {
+      throw new ServiceError(404, "ORDER_NOT_FOUND", "Order not found");
+    }
+    if (order.paymentStatus !== "paid") {
+      throw new ServiceError(
+        409,
+        "PAYMENT_REQUIRED",
+        "Order can only be marked as delivered after payment is confirmed",
+      );
+    }
+    if (order.status !== "shipped") {
+      throw new ServiceError(
+        409,
+        "INVALID_STATUS_TRANSITION",
+        "Order must be shipped before it can be marked as delivered",
+      );
+    }
     return this.changeStatus(actor, id, "buyerId", "shipped", "delivered");
   }
 

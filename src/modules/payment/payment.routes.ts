@@ -1,61 +1,54 @@
 import { Router } from "express";
+
 import { requireAuth } from "../../middleware/require-auth.js";
-import { requireRole, requireApprovedSeller } from "../../middleware/require-role.js";
+
+import {
+  requireRole,
+  requireApprovedSeller,
+} from "../../middleware/require-role.js";
+
 import {
   initiatePayment,
+  verifyStripeSession,
   getMyPayments,
   getSellerPayments,
   getAdminPayments,
   getPaymentDetails,
-  handleSuccessCallback,
-  handleFailureCallback,
-  handleCancelCallback,
   handleWebhook,
 } from "./payment.controller.js";
+
 import { paymentInitRateLimiter } from "../../middleware/rate-limit.js";
 
 const router = Router();
 
-// Raw body middleware — preserves the raw request body
-// for Stripe webhook signature verification.
-// This must run BEFORE express.json() in app.ts.
-function rawBodyMiddleware(req: any, res: any, next: any) {
-  let chunks: any[] = [];
-  req.on("data", (chunk: any) => {
-    chunks.push(chunk);
-  });
-  req.on("end", () => {
-    req.rawBody = chunks.length > 0 ? Buffer.concat(chunks) : undefined;
-    next();
-  });
-}
+/**
+ * Stripe Webhook
+ *
+ * No requireAuth.
+ * Stripe signature verification happens inside handleWebhook.
+ */
+router.post("/stripe/webhook", handleWebhook);
 
-// SSLCommerz public callbacks — kept for backward compatibility
-// These are publicly accessible so the gateway can call them without a user session.
-// These are NOT rate-limited so gateway notifications always get through.
-router.post("/sslcommerz/success", handleSuccessCallback);
-router.post("/sslcommerz/fail", handleFailureCallback);
-router.post("/sslcommerz/cancel", handleFailureCallback);
-router.post("/sslcommerz/ipn", handleFailureCallback);
+/**
+ * Initiate Stripe Checkout
+ */
+router.post("/initiate", paymentInitRateLimiter, requireAuth, initiatePayment);
 
-// Stripe webhook route — verifies signature using raw body
-// This route depends on the rawBodyMiddleware being registered
-// in app.ts before express.json(). The raw body is stored on req.rawBody.
-router.post("/stripe/webhook", requireAuth, rawBodyMiddleware, handleWebhook);
+/**
+ * Verify Stripe Checkout Session
+ *
+ * Only the authenticated buyer who owns the session can verify it.
+ */
+router.post("/verify-session", requireAuth, verifyStripeSession);
 
-// Protected routes — require authentication
-// Payment initiation creates a Stripe Checkout Session
-router.post(
-  "/initiate",
-  paymentInitRateLimiter,
-  requireAuth,
-  initiatePayment,
-);
-
-// Buyer dashboard payment history
+/**
+ * Buyer Payment History
+ */
 router.get("/me", requireAuth, getMyPayments);
 
-// Seller dashboard payments
+/**
+ * Seller Payment History
+ */
 router.get(
   "/seller",
   requireAuth,
@@ -64,11 +57,14 @@ router.get(
   getSellerPayments,
 );
 
-// Admin dashboard all payments
+/**
+ * Admin Payment History
+ */
 router.get("/admin/all", requireAuth, requireRole("admin"), getAdminPayments);
 
-// Payment details
+/**
+ * Payment Details
+ */
 router.get("/:id", requireAuth, getPaymentDetails);
 
-// Export the router
 export const paymentRouter = router;

@@ -1,4 +1,5 @@
 import { Router } from "express";
+
 import {
   handleCreateListing,
   handleListListings,
@@ -10,14 +11,17 @@ import {
   handleAdminListListings,
   handleModerateListing,
 } from "./listing.controller.js";
+
 import { requireAuth } from "../../middleware/require-auth.js";
+
 import {
   requireApprovedSeller,
   requireRole,
 } from "../../middleware/require-approved-seller.js";
-import { publicSearchRateLimiter } from "../../middleware/rate-limit.js";
 
+import { publicSearchRateLimiter } from "../../middleware/rate-limit.js";
 import { validateBody } from "../../middleware/validate.js";
+
 import {
   createListingSchema,
   updateListingSchema,
@@ -25,27 +29,46 @@ import {
 
 const router = Router();
 
-// Public routes - browse approved listings (rate-limited: 60/min)
-// This rate limiter applies before the auth check so unauthenticated users
-// browsing listings are also protected.
+// ============================================
+// PUBLIC ROUTES
+// ============================================
+
+// Browse listings without login
 router.get("/", publicSearchRateLimiter, handleListListings);
 
-// All listing routes require authentication
+// ============================================
+// AUTHENTICATION REQUIRED
+// All routes below require login
+// ============================================
+
 router.use(requireAuth);
 
-// Admin listing management
+// ============================================
+// ADMIN ROUTES
+// ============================================
+
+// Admin: View all listings
 router.get("/admin/all", requireRole("admin"), handleAdminListListings);
 
+// Admin: Moderate listings
 router.patch(
   "/:listingId/moderation",
   requireRole("admin"),
   handleModerateListing,
 );
 
-// Seller routes (create own listings, view own)
-// These use requireApprovedSeller which checks both role and sellerStatus
-// (blocks suspended, pending, rejected sellers). The controller also has
-// defense-in-depth checks for sellerStatus.
+// Admin: Toggle featured listing
+router.patch(
+  "/:listingId/toggle-featured",
+  requireRole("admin"),
+  handleToggleFeatured,
+);
+
+// ============================================
+// SELLER ROUTES
+// ============================================
+
+// Create listing (approved seller only)
 router.post(
   "/",
   requireApprovedSeller,
@@ -53,23 +76,24 @@ router.post(
   handleCreateListing,
 );
 
+// View own listings
 router.get("/me", requireApprovedSeller, handleListMyListings);
 
-// Public routes - browse approved listings
+// ============================================
+// AUTHENTICATED LISTING ROUTES
+// ============================================
+
+// View listing details (login required)
 router.get("/:listingId", handleGetListing);
 
+// Update listing (owner or admin checked in service)
 router.put(
   "/:listingId",
   validateBody(updateListingSchema),
   handleUpdateListing,
 );
 
+// Delete listing (owner or admin checked in service)
 router.delete("/:listingId", handleDeleteListing);
-
-router.patch(
-  "/:listingId/toggle-featured",
-  requireRole("admin"),
-  handleToggleFeatured,
-);
 
 export default router;

@@ -39,7 +39,7 @@ export interface RateLimitConfig {
 
 /**
  * Creates rate limit middleware with the given configuration.
- * 
+ *
  * @param config - Rate limit configuration
  * @returns Express middleware function
  */
@@ -58,11 +58,7 @@ export function rateLimit(config: RateLimitConfig) {
   // Note: In production with multiple instances, use Redis or similar.
   const store = new Map<string, RateLimitState>();
 
-  return function (
-    req: Request,
-    res: Response,
-    next: NextFunction,
-  ): void {
+  return function (req: Request, res: Response, next: NextFunction): void {
     // Allow skipping (e.g., health checks, payment webhook re-delivery)
     if (skip && skip(req)) {
       return next();
@@ -129,10 +125,7 @@ export function rateLimit(config: RateLimitConfig) {
 
         res.setHeader(limitHeader, String(max));
         res.setHeader(remainingHeader, String(remaining));
-        res.setHeader(
-          resetHeader,
-          String(entry.windowStart + windowMs),
-        );
+        res.setHeader(resetHeader, String(entry.windowStart + windowMs));
         next();
         return;
       } else {
@@ -173,7 +166,9 @@ export const authRateLimiter = rateLimit({
   skip: (req) => {
     // Skip for BetterAuth callback routes (they come from the auth provider)
     const url = req.originalUrl || "";
-    return url.startsWith("/api/auth/callback") || url.startsWith("/api/auth/reset");
+    return (
+      url.startsWith("/api/auth/callback") || url.startsWith("/api/auth/reset")
+    );
   },
 });
 

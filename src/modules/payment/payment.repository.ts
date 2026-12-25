@@ -86,9 +86,23 @@ export class PaymentRepository {
   }
 
   async updatePendingByOrderId(orderId: ObjectId, fields: Partial<PaymentDoc>) {
-    return this.payments.updateOne(
+    const payment = await this.payments.findOne(
       {
         orderId,
+        status: "pending",
+      },
+      {
+        sort: { createdAt: -1 },
+      },
+    );
+
+    if (!payment) {
+      return { matchedCount: 0, modifiedCount: 0 };
+    }
+
+    return this.payments.updateOne(
+      {
+        _id: payment._id,
         status: "pending",
       },
       {
@@ -98,12 +112,8 @@ export class PaymentRepository {
           updatedAt: new Date(),
         },
       },
-      {
-        sort: { createdAt: -1 },
-      },
     );
   }
-
   async updateByStripePaymentIntentId(
     paymentIntentId: string,
     status: PaymentStatus,

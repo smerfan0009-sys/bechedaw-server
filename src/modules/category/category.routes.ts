@@ -8,17 +8,22 @@ import {
 } from "./category.controller.js";
 import { requireAuth } from "../../middleware/require-auth.js";
 import { requireRole } from "../../middleware/require-role.js";
-import { createCategorySchema, updateCategorySchema } from "./category.validation.js";
+import {
+  createCategorySchema,
+  updateCategorySchema,
+} from "./category.validation.js";
 import { validateBody } from "../../middleware/validate.js";
 
 const router = Router();
 
-// All category routes require authentication
-router.use(requireAuth);
+// Public routes - No authentication required
+router.get("/", listCategories);
+router.get("/:slug", getCategory);
 
-// Admin-only routes
+// Admin-only routes - Authentication and authorization required
 router.post(
   "/",
+  requireAuth,
   requireRole("admin"),
   validateBody(createCategorySchema.shape.body),
   createCategory,
@@ -26,26 +31,12 @@ router.post(
 
 router.put(
   "/:slug",
+  requireAuth,
   requireRole("admin"),
   validateBody(updateCategorySchema.shape.body),
   updateCategory,
 );
 
-router.delete(
-  "/:slug",
-  requireRole("admin"),
-  deleteCategory,
-);
-
-// Public routes
-router.get(
-  "/",
-  listCategories,
-);
-
-router.get(
-  "/:slug",
-  getCategory,
-);
+router.delete("/:slug", requireAuth, requireRole("admin"), deleteCategory);
 
 export default router;

@@ -1,6 +1,7 @@
 import { ObjectId, type ClientSession } from "mongodb";
 import Stripe from "stripe";
 
+import { env } from "../../config/env.js";
 import { ServiceError } from "../../lib/http-error.js";
 import { connectDB } from "../../config/db.js";
 import { PaymentRepository } from "./payment.repository.js";
@@ -41,59 +42,17 @@ function assertBuyer(actor: PaymentActor) {
   }
 }
 
-function getStripe() {
-  const secretKey = process.env.STRIPE_SECRET_KEY;
-
-  if (!secretKey) {
-    throw new ServiceError(
-      500,
-      "STRIPE_NOT_CONFIGURED",
-      "Stripe is not configured.",
-    );
-  }
-
-  return new Stripe(secretKey);
+function getStripe(): Stripe {
+  return new Stripe(env.STRIPE_SECRET_KEY);
 }
+
 function getStripeCurrency(): string {
-  const currency = (process.env.STRIPE_CURRENCY || "bdt").toLowerCase();
-
-  if (!/^[a-z]{3}$/.test(currency)) {
-    throw new ServiceError(
-      500,
-      "INVALID_STRIPE_CURRENCY",
-      "STRIPE_CURRENCY must be a valid three-letter currency code",
-    );
-  }
-
-  return currency;
+  return env.STRIPE_CURRENCY;
 }
 
 function getFrontendUrl(): string {
-  const value = process.env.CLIENT_URL || process.env.NEXT_PUBLIC_APP_URL;
-
-  if (!value) {
-    throw new ServiceError(
-      500,
-      "PAYMENT_URL_NOT_CONFIGURED",
-      "Client URL is not configured",
-    );
-  }
-
-  try {
-    const url = new URL(value);
-
-    if (url.protocol !== "http:" && url.protocol !== "https:") {
-      throw new Error("Invalid protocol");
-    }
-
-    return url.origin;
-  } catch {
-    throw new ServiceError(
-      500,
-      "INVALID_PAYMENT_URL",
-      "The configured client URL is invalid",
-    );
-  }
+  const url = new URL(env.CLIENT_URL);
+  return url.origin;
 }
 
 function toMinorUnits(amount: number): number {
@@ -156,6 +115,45 @@ function toPublicPayment(payment: PaymentDoc): PublicPayment {
 
 function isServiceError(error: unknown): error is ServiceError {
   return error instanceof ServiceError;
+}
+
+function isTransactionUnsupportedError(error: unknown): boolean {
+  const message =
+    error && typeof error === "object" && "message" in error
+      ? String((error as { message?: unknown }).message)
+      : "";
+
+  return (
+    message.includes(
+      "Transaction numbers are only allowed on a replica set member or mongos",
+    ) || message.includes("does not support transactions")
+  );
+}
+
+/**
+ * Runs a DB callback inside a MongoDB transaction when supported (Atlas / Replica Set),
+ * and gracefully falls back to non-transactional writes on standalone local MongoDB.
+ */
+async function runWithOptionalTransaction<T>(
+  db: Awaited<ReturnType<typeof connectDB>>,
+  work: (session?: ClientSession) => Promise<T>,
+): Promise<T> {
+  const mongoSession = db.client.startSession();
+
+  try {
+    let result!: T;
+    await mongoSession.withTransaction(async () => {
+      result = await work(mongoSession);
+    });
+    return result;
+  } catch (error) {
+    if (isTransactionUnsupportedError(error)) {
+      return work(undefined);
+    }
+    throw error;
+  } finally {
+    await mongoSession.endSession();
+  }
 }
 
 async function completeCheckoutSession(stripeSession: Stripe.Checkout.Session) {
@@ -223,57 +221,58 @@ async function completeCheckoutSession(stripeSession: Stripe.Checkout.Session) {
 
   const paymentIntentId = getPaymentIntentId(stripeSession.payment_intent);
 
-  const mongoSession: ClientSession = db.client.startSession();
-
-  try {
-    await mongoSession.withTransaction(async () => {
-      const existingPayment =
-        await paymentRepository.findByStripeCheckoutSessionId(
-          stripeSession.id,
-          mongoSession,
-        );
-
-      if (!existingPayment) {
-        throw new ServiceError(
-          409,
-          "PAYMENT_RECORD_NOT_FOUND",
-          "No payment record matches this Stripe session",
-        );
-      }
-
-      // Prevent a different payment session from paying an already-paid order.
-      const existingPaid = await paymentRepository.findByOrderAndStatus(
-        orderObjectId,
-        "paid",
+  await runWithOptionalTransaction(db, async (mongoSession) => {
+    const existingPayment =
+      await paymentRepository.findByStripeCheckoutSessionId(
+        stripeSession.id,
         mongoSession,
       );
 
-      if (existingPaid) {
-        if (existingPaid.stripeCheckoutSessionId !== stripeSession.id) {
-          throw new ServiceError(
-            409,
-            "ORDER_ALREADY_PAID",
-            "Another payment has already completed this order",
-          );
-        }
-      } else {
-        const paymentUpdate = await paymentRepository.updatePendingOrFailed(
-          stripeSession.id,
-          "paid",
-          {
-            stripePaymentIntentId: paymentIntentId,
-            gatewayResponse: {
-              checkoutSessionId: stripeSession.id,
-              paymentIntentId,
-              paymentStatus: stripeSession.payment_status,
-              currency: stripeSession.currency,
-              amountTotal: stripeSession.amount_total,
-            },
+    if (!existingPayment) {
+      throw new ServiceError(
+        409,
+        "PAYMENT_RECORD_NOT_FOUND",
+        "No payment record matches this Stripe session",
+      );
+    }
+
+    const existingPaid = await paymentRepository.findByOrderAndStatus(
+      orderObjectId,
+      "paid",
+      mongoSession,
+    );
+
+    if (existingPaid) {
+      if (existingPaid.stripeCheckoutSessionId !== stripeSession.id) {
+        throw new ServiceError(
+          409,
+          "ORDER_ALREADY_PAID",
+          "Another payment has already completed this order",
+        );
+      }
+    } else if (existingPayment.status !== "paid") {
+      const paymentUpdate = await paymentRepository.updatePendingOrFailed(
+        stripeSession.id,
+        "paid",
+        {
+          stripePaymentIntentId: paymentIntentId,
+          gatewayResponse: {
+            checkoutSessionId: stripeSession.id,
+            paymentIntentId,
+            paymentStatus: stripeSession.payment_status,
+            currency: stripeSession.currency,
+            amountTotal: stripeSession.amount_total,
           },
+        },
+        mongoSession,
+      );
+
+      if (paymentUpdate.modifiedCount !== 1) {
+        const recheck = await paymentRepository.findByStripeCheckoutSessionId(
+          stripeSession.id,
           mongoSession,
         );
-
-        if (paymentUpdate.modifiedCount !== 1) {
+        if (recheck?.status !== "paid") {
           throw new ServiceError(
             409,
             "PAYMENT_UPDATE_FAILED",
@@ -281,44 +280,40 @@ async function completeCheckoutSession(stripeSession: Stripe.Checkout.Session) {
           );
         }
       }
+    }
 
-      // Update order idempotently. A repeated webhook should not fail
-      // simply because the order was already confirmed by an earlier event.
-      const orderUpdate = await orders.updateOne(
-        {
-          _id: orderObjectId,
-          buyerId: buyerObjectId,
-          sellerId: sellerObjectId,
-          paymentStatus: { $ne: "paid" },
+    const orderUpdate = await orders.updateOne(
+      {
+        _id: orderObjectId,
+        buyerId: buyerObjectId,
+        sellerId: sellerObjectId,
+        paymentStatus: { $ne: "paid" },
+      },
+      {
+        $set: {
+          status: "confirmed",
+          paymentStatus: "paid",
+          updatedAt: new Date(),
         },
-        {
-          $set: {
-            status: "confirmed",
-            paymentStatus: "paid",
-            updatedAt: new Date(),
-          },
-        },
-        { session: mongoSession },
+      },
+      mongoSession ? { session: mongoSession } : undefined,
+    );
+
+    if (orderUpdate.modifiedCount !== 1 && order.paymentStatus !== "paid") {
+      const currentOrder = await orders.findOne(
+        { _id: orderObjectId },
+        mongoSession ? { session: mongoSession } : undefined,
       );
 
-      if (orderUpdate.modifiedCount !== 1 && order.paymentStatus !== "paid") {
-        const currentOrder = await orders.findOne(
-          { _id: orderObjectId },
-          { session: mongoSession },
+      if (currentOrder?.paymentStatus !== "paid") {
+        throw new ServiceError(
+          409,
+          "ORDER_PAYMENT_CONFLICT",
+          "Order state changed while completing payment",
         );
-
-        if (currentOrder?.paymentStatus !== "paid") {
-          throw new ServiceError(
-            409,
-            "ORDER_PAYMENT_CONFLICT",
-            "Order state changed while completing payment",
-          );
-        }
       }
-    });
-  } finally {
-    await mongoSession.endSession();
-  }
+    }
+  });
 
   const updatedPayment = await paymentRepository.findByStripeCheckoutSessionId(
     stripeSession.id,
@@ -337,9 +332,7 @@ async function completeCheckoutSession(stripeSession: Stripe.Checkout.Session) {
 
 async function handleCompletedSession(sessionId: string) {
   const stripe = getStripe();
-
   const session = await stripe.checkout.sessions.retrieve(sessionId);
-
   return completeCheckoutSession(session);
 }
 
@@ -358,8 +351,6 @@ export const paymentService = {
       const orders = db.collection<OrderDocument>("orders");
       const payments = new PaymentRepository(db);
 
-      // FIX: "pending" must be included because this service reserves
-      // the order by setting paymentStatus to pending.
       const order = await orders.findOne({
         _id: orderId,
         buyerId,
@@ -404,8 +395,6 @@ export const paymentService = {
         } catch (error) {
           logStripeError(error);
 
-          // Do not silently create another session when Stripe cannot
-          // confirm the state of the existing session.
           throw new ServiceError(
             502,
             "STRIPE_SESSION_LOOKUP_FAILED",
@@ -444,7 +433,6 @@ export const paymentService = {
           );
         }
 
-        // The old Checkout Session has expired.
         await payments.updatePending(existingPending.transactionId, "failed", {
           gatewayResponse: {
             reason: "checkout_session_expired",
@@ -452,7 +440,6 @@ export const paymentService = {
           },
         });
       } else if (existingPending) {
-        // Repair an incomplete pending record before creating a new session.
         await payments.updatePending(existingPending.transactionId, "failed", {
           gatewayResponse: {
             reason: "missing_checkout_session_id",
@@ -473,16 +460,11 @@ export const paymentService = {
 
       const checkoutSession = await stripe.checkout.sessions.create({
         mode: "payment",
-
         client_reference_id: orderId.toString(),
-
         success_url:
           `${frontendUrl}/payment/success` +
           `?session_id={CHECKOUT_SESSION_ID}&order_id=${orderId.toString()}`,
-
-        cancel_url:
-          `${frontendUrl}/payment/cancel` + `?order_id=${orderId.toString()}`,
-
+        cancel_url: `${frontendUrl}/payment/cancel?order_id=${orderId.toString()}`,
         line_items: [
           {
             price_data: {
@@ -496,11 +478,9 @@ export const paymentService = {
             quantity: 1,
           },
         ],
-
         payment_intent_data: {
           metadata,
         },
-
         metadata,
       });
 
@@ -530,75 +510,71 @@ export const paymentService = {
         updatedAt: now,
       };
 
-      const mongoSession = db.client.startSession();
+      await runWithOptionalTransaction(db, async (mongoSession) => {
+        const sessionOpt = mongoSession ? { session: mongoSession } : undefined;
 
-      try {
-        await mongoSession.withTransaction(async () => {
-          const freshOrder = await orders.findOne(
-            {
-              _id: orderId,
-              buyerId,
-              status: "pending",
-              paymentStatus: {
-                $in: ["unpaid", "failed", "pending"],
-              },
+        const freshOrder = await orders.findOne(
+          {
+            _id: orderId,
+            buyerId,
+            status: "pending",
+            paymentStatus: {
+              $in: ["unpaid", "failed", "pending"],
             },
-            { session: mongoSession },
+          },
+          sessionOpt,
+        );
+
+        if (!freshOrder) {
+          throw new ServiceError(
+            409,
+            "ORDER_NOT_PAYABLE",
+            "This order can no longer be paid",
           );
+        }
 
-          if (!freshOrder) {
-            throw new ServiceError(
-              409,
-              "ORDER_NOT_PAYABLE",
-              "This order can no longer be paid",
-            );
-          }
+        const paidPayment = await payments.findByOrderAndStatus(
+          orderId,
+          "paid",
+          mongoSession,
+        );
 
-          const paidPayment = await payments.findByOrderAndStatus(
-            orderId,
-            "paid",
-            mongoSession,
+        if (paidPayment) {
+          throw new ServiceError(
+            409,
+            "ORDER_ALREADY_PAID",
+            "This order has already been paid",
           );
+        }
 
-          if (paidPayment) {
-            throw new ServiceError(
-              409,
-              "ORDER_ALREADY_PAID",
-              "This order has already been paid",
-            );
-          }
-
-          const reserved = await orders.updateOne(
-            {
-              _id: orderId,
-              buyerId,
-              status: "pending",
-              paymentStatus: {
-                $in: ["unpaid", "failed", "pending"],
-              },
+        const reserved = await orders.updateOne(
+          {
+            _id: orderId,
+            buyerId,
+            status: "pending",
+            paymentStatus: {
+              $in: ["unpaid", "failed", "pending"],
             },
-            {
-              $set: {
-                paymentStatus: "pending",
-                updatedAt: now,
-              },
+          },
+          {
+            $set: {
+              paymentStatus: "pending",
+              updatedAt: now,
             },
-            { session: mongoSession },
+          },
+          sessionOpt,
+        );
+
+        if (reserved.modifiedCount !== 1) {
+          throw new ServiceError(
+            409,
+            "ORDER_PAYMENT_CONFLICT",
+            "The order changed while payment was being initiated. Refresh and try again.",
           );
+        }
 
-          if (reserved.modifiedCount !== 1) {
-            throw new ServiceError(
-              409,
-              "ORDER_PAYMENT_CONFLICT",
-              "The order changed while payment was being initiated. Refresh and try again.",
-            );
-          }
-
-          await payments.create(payment, mongoSession);
-        });
-      } finally {
-        await mongoSession.endSession();
-      }
+        await payments.create(payment, mongoSession);
+      });
 
       return {
         url: checkoutSession.url,
@@ -630,8 +606,10 @@ export const paymentService = {
     }
   },
 
-  async getStripeSessionStatus(sessionId: string) {
-    if (!sessionId || !/^cs_(test|live)_/.test(sessionId)) {
+  async verifyStripeSession(actor: PaymentActor, sessionId: string) {
+    assertBuyer(actor);
+
+    if (!sessionId || !/^cs_(test|live)_[a-zA-Z0-9]+$/.test(sessionId)) {
       throw new ServiceError(
         400,
         "INVALID_SESSION_ID",
@@ -639,33 +617,15 @@ export const paymentService = {
       );
     }
 
+    const buyerId = parseObjectId(actor.id, "user ID");
+
+    let session: Stripe.Checkout.Session;
+
     try {
       const stripe = getStripe();
 
-      const session = await stripe.checkout.sessions.retrieve(sessionId);
-
-      // Reconcile database if the customer returns before the webhook
-      // has finished processing.
-      let reconciliation: unknown = null;
-
-      if (session.payment_status === "paid") {
-        reconciliation = await completeCheckoutSession(session);
-      }
-
-      return {
-        id: session.id,
-        status: session.status,
-        payment_status: session.payment_status,
-        amount_total: session.amount_total,
-        currency: session.currency,
-        expires_at: session.expires_at,
-        reconciliation,
-      };
+      session = await stripe.checkout.sessions.retrieve(sessionId);
     } catch (error) {
-      if (isServiceError(error)) {
-        throw error;
-      }
-
       logStripeError(error);
 
       throw new ServiceError(
@@ -674,24 +634,102 @@ export const paymentService = {
         "Unable to retrieve Stripe payment status",
       );
     }
-  },
 
-  async processStripeWebhookEvent(rawBody: Buffer, signature: string) {
-    const stripe = getStripe();
-    const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
+    const metadata = session.metadata || {};
 
-    if (!webhookSecret) {
+    if (
+      !metadata.orderId ||
+      !metadata.buyerId ||
+      !metadata.sellerId ||
+      !ObjectId.isValid(metadata.orderId) ||
+      !ObjectId.isValid(metadata.buyerId) ||
+      !ObjectId.isValid(metadata.sellerId)
+    ) {
       throw new ServiceError(
-        500,
-        "STRIPE_WEBHOOK_NOT_CONFIGURED",
-        "Stripe webhook is not configured",
+        400,
+        "INVALID_PAYMENT_METADATA",
+        "Stripe session metadata is missing or invalid",
       );
     }
+
+    /**
+     * Ownership verification:
+     * A buyer cannot verify another buyer's Stripe session.
+     */
+    if (metadata.buyerId !== actor.id) {
+      throw new ServiceError(
+        403,
+        "PAYMENT_SESSION_ACCESS_DENIED",
+        "You are not allowed to verify this payment session",
+      );
+    }
+
+    const orderId = new ObjectId(metadata.orderId);
+    const sellerId = new ObjectId(metadata.sellerId);
+
+    const db = await connectDB();
+
+    const orders = db.collection<OrderDocument>("orders");
+
+    const order = await orders.findOne({
+      _id: orderId,
+      buyerId,
+      sellerId,
+    });
+
+    if (!order) {
+      throw new ServiceError(
+        404,
+        "ORDER_NOT_FOUND",
+        "Order not found for this payment session",
+      );
+    }
+
+    /**
+     * The session must belong to the same order.
+     */
+    if (
+      session.client_reference_id &&
+      session.client_reference_id !== orderId.toString()
+    ) {
+      throw new ServiceError(
+        409,
+        "SESSION_ORDER_MISMATCH",
+        "Stripe session does not match this order",
+      );
+    }
+
+    /**
+     * Do not trust the frontend's success URL.
+     * Retrieve the actual payment status from Stripe.
+     */
+    let reconciliation: unknown = null;
+
+    if (session.payment_status === "paid") {
+      reconciliation = await completeCheckoutSession(session);
+    }
+
+    return {
+      id: session.id,
+      status: session.status,
+      payment_status: session.payment_status,
+      amount_total: session.amount_total,
+      currency: session.currency,
+      orderId: orderId.toString(),
+      reconciliation,
+    };
+  },
+  async processStripeWebhookEvent(rawBody: Buffer, signature: string) {
+    const stripe = getStripe();
 
     let event: Stripe.Event;
 
     try {
-      event = stripe.webhooks.constructEvent(rawBody, signature, webhookSecret);
+      event = stripe.webhooks.constructEvent(
+        rawBody,
+        signature,
+        env.STRIPE_WEBHOOK_SECRET,
+      );
     } catch {
       throw new ServiceError(
         400,
@@ -705,9 +743,6 @@ export const paymentService = {
       event.type === "checkout.session.async_payment_succeeded"
     ) {
       const session = event.data.object as Stripe.Checkout.Session;
-
-      // Retrieve the latest state from Stripe instead of trusting
-      // an older event payload.
       return handleCompletedSession(session.id);
     }
 
@@ -800,7 +835,6 @@ export const paymentService = {
       }
 
       const fullyRefunded = charge.amount_refunded >= charge.amount;
-
       const refundId = charge.refunds?.data?.[0]?.id || charge.id;
 
       const updateResult = await payments.updateByStripePaymentIntentId(
