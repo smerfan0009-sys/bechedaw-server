@@ -1,40 +1,33 @@
 import type { ListingDoc } from "../../modules/listing/listing.model.js";
 
-export interface GeminiResponse {
-  candidates: GeminiCandidate[];
-  model: string;
-  usage: GeminiUsage;
-}
-
-export interface GeminiCandidate {
-  content: GeminiContent;
-  role: string;
-  finishReason?: string;
-  safetyRatings?: GeminiSafetyRating[];
+export interface GeminiPart {
+  text?: string;
 }
 
 export interface GeminiContent {
-  role: string;
-  parts: GeminiPart[];
+  role?: string;
+  parts?: GeminiPart[];
 }
 
-export interface GeminiPart {
-  text?: string;
-  inlineData?: {
-    mimeType: string;
-    data: string;
+export interface GeminiCandidate {
+  content?: GeminiContent;
+  finishReason?: string;
+  safetyRatings?: Array<{
+    category: string;
+    probability: string;
+  }>;
+}
+
+export interface GeminiResponse {
+  candidates?: GeminiCandidate[];
+  promptFeedback?: {
+    blockReason?: string;
   };
-}
-
-export interface GeminiUsage {
-  promptTokenCount: number;
-  candidatesTokenCount: number;
-  totalTokenCount: number;
-}
-
-export interface GeminiSafetyRating {
-  category: string;
-  probability: string;
+  usageMetadata?: {
+    promptTokenCount?: number;
+    candidatesTokenCount?: number;
+    totalTokenCount?: number;
+  };
 }
 
 export interface GeminiError {
@@ -43,27 +36,32 @@ export interface GeminiError {
   status?: number;
 }
 
-/** Filter options for listing search within Gemini context */
+export type ListingCondition = "new" | "like-new" | "used" | "refurbished";
+
 export interface ListingFilter {
+  keyword?: string;
   categoryId?: string;
   minPrice?: number;
   maxPrice?: number;
-  condition?: "new" | "used" | "refurbished";
-  keyword?: string;
-}
-
-/** Result returned to the AI chat caller */
-export interface AiAssistantResponse {
-  response: string;
-  suggestedListings: AiSuggestedListing[];
-  error?: string;
+  condition?: ListingCondition;
 }
 
 export interface AiSuggestedListing {
   id: string;
   title: string;
   price: number;
-  sellerName?: string;
-  condition?: string;
+  condition: ListingDoc["condition"];
   imageUrl?: string;
+  sellerName?: string;
+}
+
+export interface AiAssistantResponse {
+  response: string;
+  suggestedListings: AiSuggestedListing[];
+}
+
+export interface GeminiChatResult {
+  response: string;
+  suggestions: AiSuggestedListing[];
+  error?: GeminiError;
 }
