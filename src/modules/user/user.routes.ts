@@ -25,4 +25,3 @@ router.post("/me/wishlist/:listingId", addToWishlistController);
 router.delete("/me/wishlist/:listingId", removeFromWishlistController);
 
 export const userRouter = router;
-

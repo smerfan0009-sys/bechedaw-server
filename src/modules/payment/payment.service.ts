@@ -320,9 +320,9 @@ async function completeCheckoutSession(stripeSession: Stripe.Checkout.Session) {
     stripeSession.id,
   );
 
-  const updatedOrder = await orders.findOne({
+  const updatedOrder = (await orders.findOne({
     _id: orderObjectId,
-  }) as OrderDocument | null;
+  })) as OrderDocument | null;
 
   // Notify buyer and seller of successful payment (only if order exists)
   if (updatedOrder) {
@@ -876,9 +876,14 @@ export const paymentService = {
 
       if (fullyRefunded) {
         await db.collection("orders").updateOne(
-          { _id: payment.orderId },
+          {
+            _id: payment.orderId,
+            paymentStatus: "paid",
+          },
           {
             $set: {
+              status: "refunded",
+              paymentStatus: "refunded",
               refundId,
               updatedAt: new Date(),
             },

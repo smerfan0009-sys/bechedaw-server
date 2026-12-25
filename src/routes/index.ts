@@ -26,6 +26,7 @@ const router = Router();
 // ============================================================
 
 router.use("/categories", categoryRouter);
+router.use("/listings", listingRouter);
 
 // ============================================================
 // AUTHENTICATED USER
@@ -515,15 +516,12 @@ router.post(
 );
 
 // ============================================================
-// COMPOSED ROUTERS
+// FEATURE ROUTERS
 // ============================================================
-
-router.use("/", userRouter);
 
 router.use("/orders", orderRouter);
 router.use("/reviews", reviewRouter);
 router.use("/payments", paymentRouter);
-router.use("/listings", listingRouter);
 router.use("/analytics", analyticsRouter);
 
 router.use("/seller-applications", sellerApplicationRouter);
@@ -538,5 +536,15 @@ router.use("/ai", aiAssistantRouter);
 // ============================================================
 
 router.use("/admin", reviewAdminRouter);
+
+// ============================================================
+// AUTHENTICATED USER ROUTES — MUST REMAIN LAST
+// ============================================================
+
+// userRouter has router.use(requireAuth), so mounting it at "/"
+// before public/feature routers would block unauthenticated requests.
+// Keep it last to protect /me routes without intercepting other routes.
+
+router.use("/", userRouter);
 
 export default router;
