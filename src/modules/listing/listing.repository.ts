@@ -59,11 +59,7 @@ export async function getListings(filters: {
   categoryId?: string; // string ObjectId as string
   minPrice?: number;
   maxPrice?: number;
-  condition?:
-    | "new"
-    | "like-new"
-    | "used"
-    | "refurbished";
+  condition?: "new" | "like-new" | "used" | "refurbished";
   status?: string;
   adminView?: boolean;
   sortBy?: "price_asc" | "price_desc" | "created_at_desc";

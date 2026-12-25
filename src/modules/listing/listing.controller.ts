@@ -1,4 +1,6 @@
 import type { NextFunction, Request, Response } from "express";
+import { ObjectId } from "mongodb";
+
 import { sendSuccess, sendError } from "../../lib/api-response.js";
 import {
   createListing,
@@ -8,18 +10,7 @@ import {
   softDeleteListing,
 } from "./listing.service.js";
 import type { ListingDoc } from "./listing.model.js";
-import { ObjectId } from "mongodb";
 import { connectDB } from "../../config/db.js";
-import { requireAuth } from "../../middleware/require-auth.js";
-import { requireRole } from "../../middleware/require-role.js";
-
-function getParamId(params: { id: string } | { id: string[] }): string {
-  return params.id[0];
-}
-
-function getParamSlug(params: { slug: string } | { slug: string[] }): string {
-  return params.slug[0];
-}
 
 export async function handleCreateListing(
   req: Request,
@@ -31,6 +22,7 @@ export async function handleCreateListing(
     if (!req.user || req.user.role !== "seller") {
       return sendError(res, 403, "FORBIDDEN", "Seller access required");
     }
+
     if (req.user.sellerStatus !== "approved") {
       if (req.user.sellerStatus === "suspended") {
         return sendError(
@@ -40,6 +32,7 @@ export async function handleCreateListing(
           "Seller account is suspended",
         );
       }
+
       if (req.user.sellerStatus === "rejected") {
         return sendError(
           res,
@@ -48,6 +41,7 @@ export async function handleCreateListing(
           "Seller account has been rejected",
         );
       }
+
       return sendError(
         res,
         403,
@@ -76,7 +70,15 @@ export async function handleCreateListing(
 
     const listing = await createListing(
       req.user.id,
-      { title, description, price, condition, categoryId, images, location },
+      {
+        title,
+        description,
+        price,
+        condition,
+        categoryId,
+        images,
+        location,
+      },
       categoryId,
     );
 
@@ -104,6 +106,7 @@ export async function handleListListings(
       title,
       description,
       location,
+      isFeatured,
     } = req.query as {
       categoryId?: string;
       minPrice?: string;
@@ -116,20 +119,29 @@ export async function handleListListings(
       title?: string;
       description?: string;
       location?: string;
+      isFeatured?: string;
     };
 
-    // Convert minPrice/maxPrice to numbers (handle string from URL query)
+    // Convert price query parameters to numbers
     const minNum = minPrice !== undefined ? Number(minPrice) : undefined;
     const maxNum = maxPrice !== undefined ? Number(maxPrice) : undefined;
 
-    // Map frontend "sort" to backend sortBy
+    // Map frontend sort to backend sortBy
     let sortBy: "price_asc" | "price_desc" | "created_at_desc" | undefined;
-    if (sort === "price_asc") sortBy = "price_asc";
-    else if (sort === "price_desc") sortBy = "price_desc";
-    else if (sort === "newest") sortBy = "created_at_desc";
-    // "popular" falls through to undefined → default in service (created_at_desc)
 
-    // Build filters object for the service
+    if (sort === "price_asc") {
+      sortBy = "price_asc";
+    } else if (sort === "price_desc") {
+      sortBy = "price_desc";
+    } else if (sort === "newest") {
+      sortBy = "created_at_desc";
+    }
+
+    // Parse featured filter from URL query string
+    const featuredFilter =
+      isFeatured === "true" ? true : isFeatured === "false" ? false : undefined;
+
+    // Build filters for the listing service
     const filters: any = {
       categoryId: categoryId || undefined,
       minPrice: minNum,
@@ -137,16 +149,19 @@ export async function handleListListings(
       condition: condition || undefined,
       sortBy,
       title: query || title,
-      description: description,
+      description: description || undefined,
       location: location || undefined,
+      isFeatured: featuredFilter,
       page: page ? parseInt(page, 10) : undefined,
       limit: limit ? parseInt(limit, 10) : undefined,
     };
 
-    // Remove undefined values to avoid spreading
-    Object.keys(filters).forEach(
-      (key) => filters[key] === undefined && delete filters[key],
-    );
+    // Remove undefined values
+    Object.keys(filters).forEach((key) => {
+      if (filters[key] === undefined) {
+        delete filters[key];
+      }
+    });
 
     const result = await getListings(filters);
 
@@ -162,10 +177,11 @@ export async function handleListMyListings(
   next: NextFunction,
 ) {
   try {
-    if (!req.user)
+    if (!req.user) {
       return sendError(res, 401, "UNAUTHENTICATED", "Sign in required");
+    }
 
-    // Seller may view their own listings only if approved (not suspended)
+    // Seller may view their own listings only if approved
     if (req.user.role === "seller" && req.user.sellerStatus !== "approved") {
       if (req.user.sellerStatus === "suspended") {
         return sendError(
@@ -175,6 +191,7 @@ export async function handleListMyListings(
           "Seller account is suspended",
         );
       }
+
       if (req.user.sellerStatus === "rejected") {
         return sendError(
           res,
@@ -183,6 +200,7 @@ export async function handleListMyListings(
           "Seller account has been rejected",
         );
       }
+
       return sendError(
         res,
         403,
@@ -192,9 +210,13 @@ export async function handleListMyListings(
     }
 
     const { status, sortBy, page, limit } = req.query;
+
     const statuses = ["approved", "pending", "rejected"];
+
     const sorts = ["price_asc", "price_desc", "created_at_desc"] as const;
+
     const sort = sorts.find((value) => value === sortBy);
+
     const result = await getListings({
       sellerId: req.user.id,
       status:
@@ -205,12 +227,12 @@ export async function handleListMyListings(
       page: typeof page === "string" ? Number.parseInt(page, 10) || 1 : 1,
       limit: typeof limit === "string" ? Number.parseInt(limit, 10) || 20 : 20,
     });
+
     return sendSuccess(res, result);
   } catch (error) {
     next(error);
   }
 }
-
 
 export async function handleGetListing(
   req: Request,
@@ -246,16 +268,17 @@ export async function handleGetListing(
     }
 
     const isAdmin = req.user?.role === "admin";
+
     const isOwner =
       !!req.user?.id && String(existing.sellerId) === String(req.user.id);
 
-    // Check if user has an active/pending order for this listing
-    // This allows buyers with orders for sold listings to see them in details
+    // Check whether the current user has an order for this listing
     const user = req.user!;
     let userHasOrder = false;
+
     try {
-      const { ObjectId } = await import("mongodb");
       const ordersCollection = db.collection("order");
+
       const hasOrder = await ordersCollection.findOne({
         listingId: _id,
         $or: [
@@ -263,30 +286,22 @@ export async function handleGetListing(
           { sellerId: new ObjectId(user.id) },
         ],
       });
+
       userHasOrder = !!hasOrder;
     } catch {
-      // If we can't check orders, continue with normal visibility
+      // Continue with normal visibility if order lookup fails
     }
 
-    // A listing is considered "available" for wishlisting/ordering if:
-    // - status is "approved", OR
-    // - isActive is not false (listings start with status "pending" and isActive may be true)
     const isListingAvailable =
       existing.status === "approved" || existing.isActive !== false;
 
-    const canView =
-      isAdmin ||
-      isOwner ||
-      userHasOrder ||
-      isListingAvailable;
+    const canView = isAdmin || isOwner || userHasOrder || isListingAvailable;
 
-    // If the user cannot view the listing, return 404
     if (!canView) {
       return sendError(res, 404, "LISTING_NOT_VISIBLE", "Listing not visible");
     }
 
-    // Increment view count — skip if owner, admin, or buyer with order
-    // (seller's own views are also skipped since isOwner check above)
+    // Increment view count for ordinary visitors
     if (!isOwner && !isAdmin && !userHasOrder) {
       await listings.updateOne({ _id }, { $inc: { views: 1 } });
     }
@@ -307,15 +322,14 @@ export async function handleUpdateListing(
   try {
     const { listingId } = req.params as { listingId: string };
 
-    // Seller can only update their own listings, admin can update any
     if (!req.user) {
       return sendError(res, 403, "FORBIDDEN", "Authentication required");
     }
 
     const isAdmin = req.user.role === "admin";
 
-    // Admins can update any listing regardless of seller status
-    // Sellers can only update if their account is approved (not suspended)
+    // Admins can update any listing.
+    // Sellers must be approved.
     if (!isAdmin && req.user.sellerStatus !== "approved") {
       if (req.user.sellerStatus === "suspended") {
         return sendError(
@@ -325,6 +339,7 @@ export async function handleUpdateListing(
           "Seller account is suspended",
         );
       }
+
       if (req.user.sellerStatus === "rejected") {
         return sendError(
           res,
@@ -333,6 +348,7 @@ export async function handleUpdateListing(
           "Seller account has been rejected",
         );
       }
+
       return sendError(
         res,
         403,
@@ -368,8 +384,8 @@ export async function handleDeleteListing(
 
     const isAdmin = req.user.role === "admin";
 
-    // Admins can delete any listing
-    // Sellers can only delete if their account is approved (not suspended)
+    // Admins can delete any listing.
+    // Sellers must be approved.
     if (!isAdmin && req.user.sellerStatus !== "approved") {
       if (req.user.sellerStatus === "suspended") {
         return sendError(
@@ -379,6 +395,7 @@ export async function handleDeleteListing(
           "Seller account is suspended",
         );
       }
+
       if (req.user.sellerStatus === "rejected") {
         return sendError(
           res,
@@ -387,6 +404,7 @@ export async function handleDeleteListing(
           "Seller account has been rejected",
         );
       }
+
       return sendError(
         res,
         403,
@@ -443,6 +461,7 @@ export async function handleAdminListListings(
     }
 
     const allowedStatuses = ["pending", "approved", "rejected"];
+
     const status =
       typeof req.query.status === "string" &&
       allowedStatuses.includes(req.query.status)
@@ -481,6 +500,7 @@ export async function handleModerateListing(
     }
 
     const { listingId } = req.params as { listingId: string };
+
     const { status, rejectionReason } = req.body as {
       status?: string;
       rejectionReason?: string;
