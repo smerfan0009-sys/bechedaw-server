@@ -32,7 +32,7 @@ function createAuth(db: Awaited<ReturnType<typeof connectDB>>) {
     },
     advanced: {
       defaultCookieAttributes: {
-        sameSite: isProd ? "none" : "lax",
+        sameSite: "lax",
         secure: isProd,
         httpOnly: true,
         path: "/",
