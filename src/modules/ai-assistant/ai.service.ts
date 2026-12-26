@@ -32,6 +32,8 @@ function extractProductSearch(
 ): {
   keyword: string;
   condition?: ListingCondition;
+  minPrice?: number;
+  maxPrice?: number;
 } {
   let normalized = question
     .toLowerCase()
@@ -55,9 +57,46 @@ function extractProductSearch(
     normalized = normalized.replace(item.pattern, " ");
   }
 
+  // Extract price information from the query.
+  // Look for patterns like "10000 tk", "5000 taka", "under 10000"
+  const priceMatch = normalized.match(
+    /(?:under|above|below|over|more than|less than)\s*([0-9]+(?:\.[0-9]+)?)\s*(tk|taka|bdT)/i
+  );
+
+  let minPrice: number | undefined;
+  let maxPrice: number | undefined;
+
+  if (priceMatch) {
+    const priceValue = parseFloat(priceMatch[1]);
+
+    // Remove the price phrase from normalized text to avoid it being part of keyword
+    normalized = normalized.replace(priceMatch[0], " ").trim();
+
+    if (/under|less|below/i.test(priceMatch[0])) {
+      // "under 10000" means maxPrice
+      maxPrice = priceValue;
+    } else if (/above|more than|over/i.test(priceMatch[0])) {
+      // "above 10000" means minPrice
+      minPrice = priceValue;
+    }
+  } else {
+    // Also check for standalone price number near the end
+    const standalonePriceMatch = normalized.match(
+      /([0-9]+(?:\.[0-9]+)?)\s*(tk|taka|bdT)\b/i
+    );
+    if (standalonePriceMatch) {
+      const priceValue = parseFloat(standalonePriceMatch[1]);
+      // If no direction specified, treat as maxPrice (budget)
+      maxPrice = priceValue;
+      normalized = normalized.replace(standalonePriceMatch[0], " ").trim();
+    }
+  }
+
   return {
     keyword: normalizeProductQuery(normalized),
     condition,
+    minPrice: minPrice !== undefined ? minPrice : undefined,
+    maxPrice: maxPrice !== undefined ? maxPrice : undefined,
   };
 }
 
@@ -197,14 +236,13 @@ export class AiService {
 
       const extracted = extractProductSearch(question, condition);
 
+      // Build the base filter from query parameters (category, price, condition).
+      // Intent-specific keyword filtering is applied below.
       const filter: ListingFilter = {
         ...(category ? { categoryId: category } : {}),
         ...(minPrice !== undefined ? { minPrice } : {}),
         ...(maxPrice !== undefined ? { maxPrice } : {}),
         ...(extracted.condition ? { condition: extracted.condition } : {}),
-        ...(intent === "product_search" && extracted.keyword
-          ? { keyword: extracted.keyword }
-          : {}),
       };
 
       console.log("[AI Service] Request:", {
@@ -216,64 +254,136 @@ export class AiService {
       });
 
       let listings: ListingDoc[] = [];
+      let responseText: string = "";
+      let selectedListings: ListingDoc[] = [];
+      let suggestedListings: AiSuggestedListing[] = [];
 
-      // FAQ questions must not trigger an unnecessary product search.
-      if (intent !== "platform_faq") {
-        // An empty product keyword must not accidentally return all listings.
-        if (intent === "browse_all_listings" || extracted.keyword.length > 0) {
-          listings = await this.repository.findApproved(filter);
+      // Intent handling:
+      // - greeting: no product search, return friendly greeting response
+      // - general_conversation: no product search, return conversational response
+      // - platform_faq: answered with Gemini using verified platform knowledge
+      // - selling_help: answered with platform knowledge about selling
+      // - browse_all_listings: return all approved listings
+      // - product_search: search with keyword filters
+      // - unclear: ask for clarification
+
+      switch (intent) {
+        case "greeting": {
+          // Friendly greeting - no product search
+          responseText = "Hello! I'm the Bechedaw Assistant. I can help you find furniture, electronics, or other products on our marketplace. What are you looking for today?";
+          selectedListings = [];
+          break;
+        }
+
+        case "general_conversation": {
+          // Natural conversation - no product search
+          responseText = "I'm doing well, thank you for asking! How can I help you today? I can assist you with finding products on Bechedaw or answer questions about our marketplace.";
+          selectedListings = [];
+          break;
+        }
+
+        case "platform_faq": {
+          // Platform information is answered with Gemini using verified
+          // platform knowledge. Product availability is not involved.
+          const apiKey = process.env.GEMINI_API_KEY;
+          const model = process.env.GEMINI_MODEL || "";
+          const timeoutMs = Number(process.env.GEMINI_TIMEOUT_MS) || 30_000;
+
+          if (apiKey && model.trim()) {
+            try {
+              const geminiResult = await geminiChat(
+                apiKey,
+                model,
+                buildFaqPrompt(question),
+                timeoutMs,
+              );
+
+              if (geminiResult.error) {
+                console.error("[AI Service] Gemini FAQ error:", {
+                  code: geminiResult.error.code,
+                  status: geminiResult.error.status,
+                  message: geminiResult.error.message,
+                });
+              } else if (
+                geminiResult.response.trim() &&
+                !containsBanglaScript(geminiResult.response)
+              ) {
+                responseText = geminiResult.response.trim();
+              } else {
+                console.warn(
+                  "[AI Service] Gemini returned an empty or non-English response.",
+                );
+              }
+            } catch (error) {
+              console.error("[AI Service] Gemini FAQ request failed:", error);
+            }
+          } else {
+            console.warn("[AI Service] Gemini is not configured.");
+            responseText = buildFaqFallback();
+          }
+          selectedListings = [];
+          break;
+        }
+
+        case "selling_help": {
+          // Selling help - answer with platform knowledge, no product search
+          responseText = "To sell on Bechedaw, you'll need to: 1) Register an account, 2) Select 'I want to Sell' to create a seller account, 3) Wait for admin approval, 4) Once approved, you can create listings through the Seller Dashboard. Would you like more details about any step?";
+          selectedListings = [];
+          break;
+        }
+
+        case "browse_all_listings": {
+          // An empty product keyword must not accidentally return all listings.
+          // The repository always filters by status: "approved" internally.
+          if (extracted.keyword.length > 0) {
+            listings = await this.repository.findApproved(filter);
+          } else {
+            listings = await this.repository.findApproved();
+          }
+          // Fall through to generate product fallback
+          responseText = buildProductFallback(
+            listings.slice(0, limit),
+            extracted.keyword,
+            "browse_all_listings" as const,
+          );
+          break;
+        }
+
+        case "product_search": {
+          // Genuine product search - apply filters strictly.
+          // An empty product keyword must not accidentally return all listings.
+          if (extracted.keyword.length > 0) {
+            listings = await this.repository.findApproved(filter);
+          } else {
+            // No keyword specified - ask for clarification
+            responseText = "I'd be happy to help you find a product! Could you please specify what type of product you're looking for?";
+            selectedListings = [];
+            break;
+          }
+          // Fall through to generate product fallback
+          responseText = buildProductFallback(
+            listings.slice(0, limit),
+            extracted.keyword,
+            "product_search" as const,
+          );
+          break;
+        }
+
+        case "unclear": {
+          // Ask for clarification instead of searching products
+          responseText = "I'm not sure what you're looking for. Could you please clarify? Are you asking about product recommendations, help with selling on Bechedaw, or something else?";
+          selectedListings = [];
+          break;
         }
       }
 
-      const selectedListings = listings.slice(0, limit);
-
-      const suggestedListings = selectedListings.map(formatListingForAI);
-
-      let responseText: string;
-
-      if (intent === "platform_faq") {
-        // Platform information is answered with Gemini using verified
-        // platform knowledge. Product availability is not involved.
-        responseText = buildFaqFallback();
-
-        const apiKey = process.env.GEMINI_API_KEY;
-        const model = process.env.GEMINI_MODEL || "";
-        const timeoutMs = Number(process.env.GEMINI_TIMEOUT_MS) || 30_000;
-
-        if (apiKey && model.trim()) {
-          try {
-            const geminiResult = await geminiChat(
-              apiKey,
-              model,
-              buildFaqPrompt(question),
-              timeoutMs,
-            );
-
-            if (geminiResult.error) {
-              console.error("[AI Service] Gemini FAQ error:", {
-                code: geminiResult.error.code,
-                status: geminiResult.error.status,
-                message: geminiResult.error.message,
-              });
-            } else if (
-              geminiResult.response.trim() &&
-              !containsBanglaScript(geminiResult.response)
-            ) {
-              responseText = geminiResult.response.trim();
-            } else {
-              console.warn(
-                "[AI Service] Gemini returned an empty or non-English response.",
-              );
-            }
-          } catch (error) {
-            console.error("[AI Service] Gemini FAQ request failed:", error);
-          }
-        } else {
-          console.warn("[AI Service] Gemini is not configured.");
-        }
-      } else {
-        // Product availability and descriptions come directly from MongoDB.
-        // Gemini cannot incorrectly claim that a real listing is unavailable.
+      // If intent was browse_all_listings or product_search with results,
+      // generate the product fallback with the filtered listings.
+      if (
+        intent === "browse_all_listings" ||
+        (intent === "product_search" && extracted.keyword.length > 0)
+      ) {
+        selectedListings = listings.slice(0, limit);
         responseText = buildProductFallback(
           selectedListings,
           extracted.keyword,

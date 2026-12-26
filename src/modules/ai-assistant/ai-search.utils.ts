@@ -1,7 +1,11 @@
 export type AiIntent =
+  | "greeting"
+  | "general_conversation"
   | "platform_faq"
   | "browse_all_listings"
-  | "product_search";
+  | "product_search"
+  | "selling_help"
+  | "unclear";
 
 const STOP_WORDS = new Set([
   "a",
@@ -174,16 +178,87 @@ const BROWSE_PATTERNS: RegExp[] = [
 export function detectAiIntent(question: string): AiIntent {
   const normalized = question.trim().replace(/\s+/g, " ");
 
-  // Platform questions take priority over product searches.
+  // 1. Greetings - never trigger a product search.
+  const greetingPatterns = [
+    /^(hi|hello|hey|hii|hiiya|hello there|hi there)$/i,
+    /^assalamu\s+alaikum/i,
+    /^salam$/i,
+  ];
+  if (greetingPatterns.some((pattern) => pattern.test(normalized))) {
+    return "greeting";
+  }
+
+  // 2. Platform FAQ questions - answered with verified knowledge, no product search.
   if (FAQ_PATTERNS.some((pattern) => pattern.test(normalized))) {
     return "platform_faq";
   }
 
+  // General platform informational questions
+  const platformInfoPatterns = [
+    /\bwhat\s+is\b.*[Bb]echedaw\b/i,
+    /\babout\s+[Bb]echedaw\b/i,
+    /\bhow\s+does\s+[Bb]echedaw\b/i,
+    /\b(?:features|working|function).*(?:of|on|with)\s+[Bb]echedaw\b/i,
+  ];
+  if (platformInfoPatterns.some((pattern) => pattern.test(normalized))) {
+    return "platform_faq";
+  }
+
+  // Banglish platform questions
+  const banglishFaqPatterns = [
+    /\b(?:kivabe|ki\s+vabe).*(?:sell|bech|bikri|seller|listing|kin|payment|order)\b/i,
+    /\b(?:seller|sell|bikri|bech).*(?:hobo|korbo|korte|application|approval)\b/i,
+    /\b(?:payment|order|refund).*(?:kivabe|ki\s+vabe|ki\s+kore)\b/i,
+  ];
+  if (banglishFaqPatterns.some((pattern) => pattern.test(normalized))) {
+    return "platform_faq";
+  }
+
+  // 3. General conversation - never trigger a product search.
+  const generalConversationPatterns = [
+    /\bhow\s+are(you)?\??\s*$/i,
+    /\bhow\s+are\s+you\??\s*$/i,
+    /\bthank(s|you)\b/i,
+    /\bwelcome\b/i,
+    /\bgood\b.*\b(morning|afternoon|evening)\b/i,
+    /\b(you're|you are).*(?:well|good|fine)\b/i,
+    /\b(sorry|excuse)\b/i,
+  ];
+  if (generalConversationPatterns.some((pattern) => pattern.test(normalized))) {
+    return "general_conversation";
+  }
+
+  // 4. Selling help questions
+  const sellingHelpPatterns = [
+    /\b(?:how|kivabe).*(?:sell|become|create|post)\s+listing\b/i,
+    /\b(?:become|apply\s+to\s+become)\s+(?:a\s+)?seller\b/i,
+    /\b(?:seller|selling)\s+(?:application|approval|process)\b/i,
+    /\b(?:create|post|publish)\s+(?:a\s+)?listing\b/i,
+  ];
+  if (sellingHelpPatterns.some((pattern) => pattern.test(normalized))) {
+    return "selling_help";
+  }
+
+  // 5. Browse all listings patterns
   if (BROWSE_PATTERNS.some((pattern) => pattern.test(normalized))) {
     return "browse_all_listings";
   }
 
-  return "product_search";
+  // 6. Product search - genuine product search requests
+  // Check if the question contains a product-related keyword that indicates a search
+  const productSearchIndicators = [
+    /\b(?:find|search|look\s+for|need|want|under|above|below|price|tk|taka|bdT)\b/i,
+    /\b(?:furniture|mobile|phone|laptop|electronics|table|chair|bed|sofa)\b/i,
+  ];
+  const hasProductIndicator =
+    productSearchIndicators.some((pattern) => pattern.test(normalized));
+
+  if (hasProductIndicator) {
+    return "product_search";
+  }
+
+  // 7. Unclear - ask for clarification
+  return "unclear";
 }
 
 function normalizeWord(word: string): string {
