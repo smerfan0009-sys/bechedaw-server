@@ -16,11 +16,11 @@ import { validateBody } from "../../middleware/validate.js";
 
 const router = Router();
 
-// Public routes - No authentication required
+// Public routes
 router.get("/", listCategories);
 router.get("/:slug", getCategory);
 
-// Admin-only routes - Authentication and authorization required
+// Admin-only routes
 router.post(
   "/",
   requireAuth,
