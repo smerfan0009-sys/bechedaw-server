@@ -7,13 +7,23 @@ function handleCategoryError(
   error: unknown,
   res: Response,
   next: NextFunction,
+  operation: string,
 ): void {
   if (error instanceof categoryService.CategoryError) {
     sendError(res, error.status, error.code, error.message);
     return;
   }
 
+  // This will make the actual error visible in Vercel Runtime Logs.
+  console.error(`[Category Controller - ${operation}]`, error);
+
   next(error);
+}
+
+function getSlugParam(req: Request): string {
+  const slug = req.params.slug;
+
+  return typeof slug === "string" ? slug.trim() : "";
 }
 
 export async function createCategory(
@@ -43,7 +53,7 @@ export async function createCategory(
 
     return sendSuccess(res, category, 201);
   } catch (error) {
-    handleCategoryError(error, res, next);
+    handleCategoryError(error, res, next, "createCategory");
   }
 }
 
@@ -54,7 +64,9 @@ export async function listCategories(
 ) {
   try {
     const parsed = listCategoriesQuerySchema.safeParse({
-      query: req.query,
+      query: {
+        isActive: req.query.isActive,
+      },
     });
 
     if (!parsed.success) {
@@ -70,14 +82,8 @@ export async function listCategories(
 
     return sendSuccess(res, categories);
   } catch (error) {
-    handleCategoryError(error, res, next);
+    handleCategoryError(error, res, next, "listCategories");
   }
-}
-
-function getSlugParam(req: Request): string {
-  const slug = getSlugParam(req);
-
-  return Array.isArray(slug) ? (slug[0] ?? "") : slug;
 }
 
 export async function getCategory(
@@ -88,6 +94,10 @@ export async function getCategory(
   try {
     const slug = getSlugParam(req);
 
+    if (!slug) {
+      return sendError(res, 400, "INVALID_SLUG", "Category slug is required");
+    }
+
     const category = await categoryService.getCategoryBySlug(slug);
 
     if (!category) {
@@ -96,7 +106,7 @@ export async function getCategory(
 
     return sendSuccess(res, category);
   } catch (error) {
-    handleCategoryError(error, res, next);
+    handleCategoryError(error, res, next, "getCategory");
   }
 }
 
@@ -111,6 +121,10 @@ export async function updateCategory(
     }
 
     const slug = getSlugParam(req);
+
+    if (!slug) {
+      return sendError(res, 400, "INVALID_SLUG", "Category slug is required");
+    }
 
     const { name, description, image, isActive } = req.body as {
       name?: string;
@@ -128,7 +142,7 @@ export async function updateCategory(
 
     return sendSuccess(res, updated);
   } catch (error) {
-    handleCategoryError(error, res, next);
+    handleCategoryError(error, res, next, "updateCategory");
   }
 }
 
@@ -144,10 +158,14 @@ export async function deleteCategory(
 
     const slug = getSlugParam(req);
 
+    if (!slug) {
+      return sendError(res, 400, "INVALID_SLUG", "Category slug is required");
+    }
+
     const deleted = await categoryService.softDeleteCategory(slug);
 
     return sendSuccess(res, deleted);
   } catch (error) {
-    handleCategoryError(error, res, next);
+    handleCategoryError(error, res, next, "deleteCategory");
   }
 }
