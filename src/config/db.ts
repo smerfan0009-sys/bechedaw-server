@@ -1,39 +1,82 @@
 import {
   MongoClient,
-  Db,
+  type Db,
   type CreateIndexesOptions,
   type IndexDescription,
 } from "mongodb";
+
 import dotenv from "dotenv";
 
 dotenv.config({ path: ".env" });
 
-const uri = process.env.MONGODB_URI;
+const databaseName = process.env.MONGODB_DB_NAME?.trim() || "bechedaw";
+
+const uri: string = process.env.MONGODB_URI?.trim() ?? "";
 
 if (!uri) {
   throw new Error("MONGODB_URI is not defined in environment variables");
 }
 
-let client: MongoClient;
-let db: Db;
+// ============================================
+// GLOBAL CONNECTION CACHE
+// ============================================
 
 declare global {
   var _mongoClientPromise: Promise<MongoClient> | undefined;
+  var _mongoDbPromise: Promise<Db> | undefined;
+  var _mongoIndexPromise: Promise<void> | undefined;
 }
 
-if (!global._mongoClientPromise) {
-  client = new MongoClient(uri);
-  global._mongoClientPromise = client.connect();
+// ============================================
+// MONGODB CLIENT
+// ============================================
+
+function getMongoClientPromise(): Promise<MongoClient> {
+  if (global._mongoClientPromise) {
+    return global._mongoClientPromise;
+  }
+
+  const mongoClient = new MongoClient(uri, {
+    maxPoolSize: 10,
+    minPoolSize: 0,
+    serverSelectionTimeoutMS: 10000,
+    connectTimeoutMS: 10000,
+  });
+
+  const connectionPromise = mongoClient.connect().catch((error: unknown) => {
+    global._mongoClientPromise = undefined;
+
+    console.error("[MongoDB] Connection failed:", error);
+
+    throw error;
+  });
+
+  global._mongoClientPromise = connectionPromise;
+
+  return connectionPromise;
 }
 
-export const clientPromise = global._mongoClientPromise;
+export const clientPromise = getMongoClientPromise();
+
+// ============================================
+// INDEX OPTIONS
+// ============================================
 
 function buildIndexOptions(index: IndexDescription): CreateIndexesOptions {
   const options: CreateIndexesOptions = {};
 
-  if (index.name) options.name = index.name;
-  if (typeof index.unique === "boolean") options.unique = index.unique;
-  if (typeof index.sparse === "boolean") options.sparse = index.sparse;
+  if (index.name) {
+    options.name = index.name;
+  }
+
+  if (typeof index.unique === "boolean") {
+    options.unique = index.unique;
+  }
+
+  if (typeof index.sparse === "boolean") {
+    options.sparse = index.sparse;
+  }
+
   if (typeof index.expireAfterSeconds === "number") {
     options.expireAfterSeconds = index.expireAfterSeconds;
   }
@@ -41,63 +84,51 @@ function buildIndexOptions(index: IndexDescription): CreateIndexesOptions {
   return options;
 }
 
+// ============================================
+// INDEX SYNCHRONIZATION
+// ============================================
+
 async function syncCollectionIndexes(
   database: Db,
   collectionName: string,
   indexes: IndexDescription[],
-) {
+): Promise<void> {
   const collection = database.collection(collectionName);
 
   for (const index of indexes) {
-    const options = buildIndexOptions(index);
-
     try {
-      await collection.createIndex(index.key, options);
+      await collection.createIndex(index.key, buildIndexOptions(index));
     } catch (error: unknown) {
-      const err = error as { code?: number; codeName?: string };
+      const mongoError = error as {
+        code?: number;
+        codeName?: string;
+      };
 
+      // Never automatically drop production indexes.
       if (
-        err?.code === 85 ||
-        err?.code === 86 ||
-        err?.codeName === "IndexOptionsConflict" ||
-        err?.codeName === "IndexKeySpecsConflict"
+        mongoError.code === 85 ||
+        mongoError.code === 86 ||
+        mongoError.codeName === "IndexOptionsConflict" ||
+        mongoError.codeName === "IndexKeySpecsConflict"
       ) {
-        const existingIndexes = await collection.listIndexes().toArray();
-        const targetKeyJson = JSON.stringify(index.key);
+        console.warn(
+          `[MongoDB] Skipping conflicting index "${index.name}" on "${collectionName}".`,
+          error,
+        );
 
-        for (const existing of existingIndexes) {
-          if (
-            existing.name &&
-            existing.name !== "_id_" &&
-            JSON.stringify(existing.key) === targetKeyJson
-          ) {
-            await collection.dropIndex(existing.name);
-          }
-        }
-
-        await collection.createIndex(index.key, options);
-      } else {
-        throw error;
+        continue;
       }
+
+      throw error;
     }
   }
 }
 
-export async function connectDB(): Promise<Db> {
-  if (!db) {
-    const connectedClient = await clientPromise;
-    db = connectedClient.db("bechedaw");
+// ============================================
+// PAYMENT INDEXES
+// ============================================
 
-    await ensurePaymentIndexes(db);
-    await ensureReviewIndexes(db);
-
-    console.log("Connected to MongoDB Database:", db.databaseName);
-  }
-
-  return db;
-}
-
-export async function ensurePaymentIndexes(database: Db) {
+export async function ensurePaymentIndexes(database: Db): Promise<void> {
   await syncCollectionIndexes(database, "payments", [
     {
       key: { transactionId: 1 },
@@ -105,38 +136,127 @@ export async function ensurePaymentIndexes(database: Db) {
       unique: true,
     },
     {
-      key: { orderId: 1, status: 1, createdAt: -1 },
+      key: {
+        orderId: 1,
+        status: 1,
+        createdAt: -1,
+      },
       name: "order_status_createdAt",
     },
     {
-      key: { buyerId: 1, createdAt: -1 },
+      key: {
+        buyerId: 1,
+        createdAt: -1,
+      },
       name: "buyer_createdAt",
     },
     {
-      key: { sellerId: 1, createdAt: -1 },
+      key: {
+        sellerId: 1,
+        createdAt: -1,
+      },
       name: "seller_createdAt",
     },
     {
-      key: { createdAt: -1 },
+      key: {
+        createdAt: -1,
+      },
       name: "createdAt_desc",
     },
   ]);
 }
 
-export async function ensureReviewIndexes(database: Db) {
+// ============================================
+// REVIEW INDEXES
+// ============================================
+
+export async function ensureReviewIndexes(database: Db): Promise<void> {
   await syncCollectionIndexes(database, "reviews", [
     {
-      key: { orderId: 1, reviewerId: 1 },
+      key: {
+        orderId: 1,
+        reviewerId: 1,
+      },
       name: "idx_review_order_reviewer_unique",
       unique: true,
     },
     {
-      key: { reviewerId: 1, createdAt: -1 },
+      key: {
+        reviewerId: 1,
+        createdAt: -1,
+      },
       name: "reviewer_createdAt",
     },
     {
-      key: { sellerId: 1, createdAt: -1 },
+      key: {
+        sellerId: 1,
+        createdAt: -1,
+      },
       name: "seller_createdAt",
     },
   ]);
+}
+
+// ============================================
+// BACKGROUND INDEX INITIALIZATION
+// ============================================
+
+function initializeIndexesInBackground(database: Db): void {
+  if (global._mongoIndexPromise) {
+    return;
+  }
+
+  global._mongoIndexPromise = (async () => {
+    try {
+      await ensurePaymentIndexes(database);
+      await ensureReviewIndexes(database);
+
+      console.log("[MongoDB] Database indexes initialized.");
+    } catch (error) {
+      // Index errors must not break normal API requests.
+      console.error(
+        "[MongoDB] Index initialization failed. Database operations will continue.",
+        error,
+      );
+    }
+  })();
+}
+
+// ============================================
+// DATABASE CONNECTION
+// ============================================
+
+export function connectDB(): Promise<Db> {
+  const existingPromise = global._mongoDbPromise;
+
+  if (existingPromise) {
+    return existingPromise;
+  }
+
+  let databasePromise: Promise<Db>;
+
+  databasePromise = getMongoClientPromise()
+    .then((connectedClient) => {
+      const database = connectedClient.db(databaseName);
+
+      console.log("[MongoDB] Connected to database:", database.databaseName);
+
+      // Run index setup separately so it cannot block API requests.
+      initializeIndexesInBackground(database);
+
+      return database;
+    })
+    .catch((error: unknown) => {
+      if (global._mongoDbPromise === databasePromise) {
+        global._mongoDbPromise = undefined;
+      }
+
+      console.error("[MongoDB] Database initialization failed:", error);
+
+      throw error;
+    });
+
+  global._mongoDbPromise = databasePromise;
+
+  return databasePromise;
 }
